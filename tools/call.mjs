@@ -116,13 +116,10 @@ const entry = m.server.entry_point;
 
 /** Start the connector, call the tool once, and give { result } or { fault }, with what it wrote to stderr. */
 function callOnce(dir) {
-  const start = startOf(m, dir, values);
-  if (given.standIn !== null) {
-    // Loaded in front of the connector, which is itself unchanged.
-    const shim = join(dirname(fileURLToPath(import.meta.url)), 'stand-in.cjs');
-    start.args.splice(-1, 0, `--allow-fs-read=${shim}`, '--require', shim);
-    start.env.STAND_IN_PORT = String(given.standIn);
-  }
+  // The stand-in is loaded in front of the connector, which is itself unchanged.
+  const shim = join(dirname(fileURLToPath(import.meta.url)), 'stand-in.cjs');
+  const start = startOf(m, dir, values, given.standIn === null ? null : [`--allow-fs-read=${shim}`, '--require', shim]);
+  if (given.standIn !== null) start.env.STAND_IN_PORT = String(given.standIn);
   return new Promise((done) => {
     let said = '';
     let over = false;
@@ -137,7 +134,7 @@ function callOnce(dir) {
       done({ ...out, said: said.trim() });
     };
     try {
-      child = spawn(process.execPath, start.args, { cwd: dir, env: start.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(process.execPath, start.args, { cwd: dirname(dir), env: start.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
       finish({ fault: `${entry} could not be started: ${e.message}` });
       return;

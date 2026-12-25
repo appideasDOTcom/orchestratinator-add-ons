@@ -126,10 +126,10 @@ A connector is a small program that gives agents tools. It speaks [MCP](https://
 
 **How it is run.** By the Node that comes with Orchestratinator (24 or later), on the computer of the person who added it. You set no command and no arguments. It runs with Node's permission model on:
 
-- It can read the files in its own folder, and nothing else on the disk.
+- It can read the files in its own folder, and nothing else on the disk. Name them by `__dirname`: it isn't started in that folder.
 - It can't write a file, run a program, start a worker, load native code or use `eval`.
-- It can use the network, and `fetch` is there.
-- Its environment holds only the variables `mcp_config.env` names, plus what the system gives every program (`__CF_USER_TEXT_ENCODING` on macOS, `SystemRoot` on Windows). It has no `HOME`, no `TZ`, no proxy settings and no extra certificate authority. Someone who reaches the internet only through a company proxy can't use a connector.
+- It can use the network, and `fetch` is there. It can't connect to the computer it runs on: `localhost`, any other address of that computer, and a local socket or pipe are refused with `ERR_IP_BLOCKED` or `ERR_ACCESS_DENIED`. Other computers on the same network are fine.
+- Its environment holds only the variables `mcp_config.env` names, plus what the system gives every program (`__CF_USER_TEXT_ENCODING` on macOS, `SystemRoot` and `USERPROFILE` on Windows, where `PATH`, `TEMP` and a few others are there and empty). It has no `HOME`, no `TZ`, no proxy settings and no extra certificate authority. Someone who reaches the internet only through a company proxy can't use a connector.
 - `new RegExp`, `AbortSignal.timeout` and `fetch` with `redirect: "manual"` all work.
 
 **Settings reach it as environment variables.** In an `env` value, `${user_config.<key>}` is replaced by the setting, and can sit inside other text. A number is written in decimal, a boolean as `true` or `false`. A setting left empty takes its `default`. With no default it is replaced by nothing, so `https://${user_config.site}` comes out as `https://`. A variable that comes out completely empty is not set at all. While a required setting is empty, the connector is not started.
@@ -209,6 +209,7 @@ Each entry is a name from `server.tools`, or a tool with up to 8 argument names 
 - **A tool that isn't in it always asks**, whatever permission mode the agent is in, when your add-on comes from the list.
 - **A tool that deletes something, or does anything that can't be undone, doesn't belong in it.** Review reads for that.
 - **An update that adds one** waits for the person to accept it.
+- **People invited to a floor count too.** They can ask its agents to use your tools, and the agents do so as the person who added it.
 
 ## The check tool
 

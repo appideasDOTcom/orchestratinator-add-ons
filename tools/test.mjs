@@ -414,6 +414,11 @@ try {
     r = run('call.mjs', loud.in, 'whoami', '--set', 'key=k');
     row('what the connector writes to stderr is shown, apart from the result', r.code === 0 && r.out === 'ok\n' && r.err === 'connector.js wrote to stderr:\nsample: something to read\n', saw(r));
 
+    const near = fresh();
+    say(near.in, "return fetch('http://localhost:8123/').then(() => result('reached'), (err) => result(String(err.cause?.code)));");
+    r = run('call.mjs', near.in, 'whoami', '--set', 'key=k');
+    row('and it can\'t connect to the computer it runs on', r.code === 0 && r.out === 'ERR_IP_BLOCKED\n', saw(r));
+
     // A stand-in for the service, on this computer. It records what it was
     // asked for and answers a page with a title of its own.
     const asked = [];

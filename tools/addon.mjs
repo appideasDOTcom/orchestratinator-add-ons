@@ -14,9 +14,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
+import { guarded } from './addon-guard.mjs';
 import { envOf, strictFaults, validateManifest } from './addon-manifest.mjs';
 
 const KB = 1024;
@@ -190,12 +191,16 @@ export async function inOwnFolder(files, work) {
 /**
  * The command line and the environment the app starts a connector with, for
  * these settings' values. It is in one place so that the validator and
- * tools/call.mjs start a connector the same way, flag for flag.
+ * tools/call.mjs start a connector the same way, flag for flag. `ahead` is
+ * flags to load something else in front of it (call.mjs's stand-in), in
+ * place of the guard that keeps it off this computer (addon-guard.mjs).
  */
-export function startOf(manifest, dir, values) {
-  const own = process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
+export function startOf(manifest, dir, values, ahead = null) {
+  const file = join(dir, manifest.server.entry_point);
+  // On Windows a program is given the person's value of these when they are left out, so they are given empty, as the app gives them.
+  const own = process.platform === 'win32' ? { ...Object.fromEntries(['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH', 'SYSTEMDRIVE', 'TEMP', 'USERDOMAIN', 'USERNAME', 'WINDIR'].map((k) => [k, ''])), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) } : {};
   return {
-    args: ['--permission', `--allow-fs-read=${dir}`, '--disallow-code-generation-from-strings', join(dir, manifest.server.entry_point)],
+    args: ['--permission', `--allow-fs-read=${dir}`, '--disallow-code-generation-from-strings', ...(ahead ? [...ahead, file] : guarded(file))],
     env: { ...own, ...envOf(manifest, values) },
   };
 }
@@ -223,7 +228,7 @@ function talk(manifest, dir) {
       resolve(faults);
     };
     try {
-      child = spawn(process.execPath, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(process.execPath, args, { cwd: dirname(dir), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
       finish(`${entry} could not be started: ${e.message}`);
       return;
