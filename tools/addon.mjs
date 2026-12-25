@@ -264,6 +264,11 @@ function talk(manifest, dir) {
         if (typeof t?.description !== 'string' || !t.description.trim()) faults.push(`The tool "${t?.name}" has no description.`);
         if (t?.inputSchema?.type !== 'object') faults.push(`The tool "${t?.name}" has no inputSchema of type "object".`);
       }
+      // A name that no argument has would never make it ask.
+      for (const e of manifest.server.everyday ?? []) {
+        const args = tools.find((t) => t?.name === e.tool)?.inputSchema?.properties ?? {};
+        for (const a of e.unless ?? []) if (!Object.hasOwn(args, a)) faults.push(`server.everyday has "${e.tool}" ask with "${a}", and that tool has no such argument.`);
+      }
       // It ends when stdin closes: a connector that stays is a process left
       // on someone's computer each time a desk closes.
       const gone = () => child.exitCode !== null || child.signalCode !== null;

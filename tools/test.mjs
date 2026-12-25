@@ -167,6 +167,13 @@ try {
   refused('a connector that loads a second file', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nconst more = require('./more.js');")), 'connector.js loads "./more.js"');
   refused('a tool the manifest does not name', (d) => manifest(d, (m) => { m.server.tools = ['echo', 'check']; }), 'connector.js lists a tool, "whoami", that server.tools does not name.');
   refused('a tool the connector does not list', (d) => manifest(d, (m) => { m.server.tools.push('extra'); }), 'server.tools names "extra", and connector.js does not list it.');
+  refused('an everyday tool that asks with an argument it does not have', (d) => manifest(d, (m) => { m.server.everyday = [{ tool: 'echo', unless: ['txt'] }]; }), 'server.everyday has "echo" ask with "txt", and that tool has no such argument.');
+  {
+    const w = fresh();
+    manifest(w.in, (m) => { m.server.everyday = ['whoami', { tool: 'echo', unless: ['text'] }]; });
+    const r = run('validate.mjs', w.in);
+    row('validate says which tools run without asking', r.code === 0 && r.out.includes('Runs without asking: whoami, echo (asks with text).\n'), `${r.code} ${r.err}${r.out}`);
+  }
   refused('a tool with no description', (d) => edit(join(d, 'connector.js'), (t) => t.replace("description: 'Return the given text after the greeting.',", "description: '',")), 'The tool "echo" has no description.');
   // The next four start the connector for real, under the app's flags.
   refused('a connector that reads a file outside its folder', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nrequire('node:fs').readFileSync(require('node:os').homedir() + '/.gitconfig');")), 'connector.js ended with code 1 before it had answered. It said:');

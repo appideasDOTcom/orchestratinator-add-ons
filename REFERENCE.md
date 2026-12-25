@@ -178,6 +178,7 @@ Some services run an MCP server of their own and let people sign in to it. Then 
 | `url` | Required | The service's MCP server: an `https` address under one of your `sites`. It may have a query |
 | `scopes` | Optional | What the sign-in asks for. Ask for as little as your tools need: people read it on the service's own page |
 | `tools` | Required | The tools agents get. The server may have more, and no agent sees those. Names can have upper case letters and hyphens here. One the server doesn't have is left out, without an error |
+| `everyday` | Optional | The tools that run without a prompt. See [Everyday tools](#everyday-tools) |
 
 **What doesn't go with it:** `entry_point`, `mcp_config` and `check_tool`. `user_config` is only for an add-on that also has a view.
 
@@ -190,6 +191,24 @@ People sign in on the computer the add-on is on, once for every floor. Their age
 **Removing the add-on** ends the sign-in at the service too, where the service has a way to do that.
 
 **Review reads your manifest and your view.** The service can change what its tools do without a new version of your add-on, so your README should say so.
+
+## Everyday tools
+
+`server.everyday` lists the tools that run without a permission prompt. It is optional, and goes with a connector or a sign-in.
+
+```json
+"everyday": [
+  "searchIssues",
+  { "tool": "add-comment", "unless": ["commentId"] }
+]
+```
+
+Each entry is a name from `server.tools`, or a tool with up to 8 argument names in `unless`. That tool asks in any call that gives one of those arguments, even an empty one. Use it when one tool both adds something and writes over something. An argument the tool doesn't have is refused by the check here.
+
+- **It holds for an add-on from the list**, on the floors the person chose. From a zip or a folder it has no effect, and the agent's own permission mode decides.
+- **A tool that isn't in it always asks**, whatever permission mode the agent is in, when your add-on comes from the list.
+- **A tool that deletes something, or does anything that can't be undone, doesn't belong in it.** Review reads for that.
+- **An update that adds one** waits for the person to accept it.
 
 ## The check tool
 
@@ -319,15 +338,18 @@ Orchestratinator writes these sentences itself. From you they take names (your a
 
 | Your manifest has | They read |
 |---|---|
-| `server` with a connector | "Runs a program on this computer" and "Adds tools for your agents" |
-| `server` with a sign-in | "Adds tools for your agents" |
+| `server` with a connector | "Runs a program on this computer", and a line about its tools |
+| `server` with a sign-in | A line about its tools |
+| No `everyday`, or a zip or a folder | "Adds tools for your agents" |
+| `everyday`, and some calls that ask | "Adds tools your agents can use, some without asking" |
+| `everyday`, and no call that asks | "Adds tools your agents can use without asking" |
 | `sites` | "Says it connects to example.com", or "Connects to example.com" with a sign-in |
 | A connector and no `sites` | "Doesn't say which sites it connects to" |
 | `view` | "Adds a window" |
 
 **When an agent wants to use a tool**
 
-An add-on's tool asks like any other tool. The prompt reads `Sample · echo: text: "hi"`: your name, the tool's name, then every argument and its value, in the order they were sent, cut at 300 characters. Put short arguments first and long text last.
+When your add-on comes from the list, an agent asks before it uses one of your tools, unless the call is an [everyday](#everyday-tools) one. The prompt reads `Sample · echo: text: "hi"`: your name, the tool's name, then every argument and its value, in the order they were sent, cut at 300 characters. Put short arguments first and long text last.
 
 **When something is wrong**
 
