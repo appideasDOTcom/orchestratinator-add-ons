@@ -334,29 +334,25 @@ export function manifestIn(files) {
 }
 
 /**
- * An add-on's line in index.json: what the app's list draws and what it
- * needs to fetch one, every word of it read out of the packed addon.json.
- * Nothing here is typed by hand, so the list cannot show one thing and the
- * archive hold another.
+ * An add-on's line in index.json: its packed addon.json whole, its icon as
+ * text, and what is needed to fetch the archive. Nothing here is typed by
+ * hand or picked out, so the list cannot show one thing and the archive hold
+ * another: the app draws an add-on from `manifest` before it is added, and
+ * will not add an archive whose own addon.json says anything else.
+ *
+ * `featured` is the one thing in it that is not the add-on's: this
+ * repository's owner says it, in featured.json (featuredIn, repo.mjs). A line
+ * that is not featured does not have the field.
  */
-export function indexEntry(files, release) {
-  const m = manifestIn(files);
+export function indexEntry(files, release, { featured = false } = {}) {
+  const { raw } = manifestOf(files.get('addon.json'));
   return {
-    id: m.id,
-    name: m.name,
-    version: m.version,
-    description: m.description,
-    author: m.author,
-    license: m.license,
-    icon: m.icon ? textOf(files.get(m.icon)) : null,
-    sites: m.sites ?? [],
-    server: Boolean(m.server),
-    tools: m.server?.tools.length ?? 0,
-    view: Boolean(m.view),
-    compatibility: m.compatibility,
-    path: `add-ons/${m.id}`,
+    manifest: raw,
+    icon: raw.icon ? textOf(files.get(raw.icon)) : null,
+    path: `add-ons/${raw.id}`,
     archive: release.archive,
     size: release.size,
     sha256: release.sha256,
+    ...(featured ? { featured: true } : {}),
   };
 }

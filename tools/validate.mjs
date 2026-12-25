@@ -31,4 +31,4 @@ const m = manifestIn(read.files);
 for (const name of read.left) console.log(`${name} is in the folder and is not packed: an add-on is the files its manifest names, LICENSE and README.md.`);
 console.log(`${m.name} ${m.version} (${m.id}): ${[m.server && `${m.server.tools.length} tools`, m.view && 'a view'].filter(Boolean).join(', ')}. Nothing wrong.`);
 // Said every time, so "nothing wrong" is not read as "it works".
-if (m.server) console.log('The connector started and listed its tools. No tool was called.');
+if (m.server?.entry_point) console.log('The connector started and listed its tools. No tool was called.');

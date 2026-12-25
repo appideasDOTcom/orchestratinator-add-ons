@@ -96,10 +96,11 @@ try {
     const index = JSON.parse(readFileSync(join(w.root, 'index.json'), 'utf8'));
     const m = JSON.parse(readFileSync(join(w.in, 'addon.json'), 'utf8'));
     const e = index.addons[0];
-    row('the index line is the manifest\'s own words', index.index === 1 && index.addons.length === 1 && e.id === m.id && e.name === m.name && e.version === m.version
-      && e.description === m.description && e.author.name === m.author.name && e.license === m.license && e.icon === readFileSync(join(w.in, 'icon.svg'), 'utf8')
-      && JSON.stringify(e.sites) === JSON.stringify(m.sites) && e.server === true && e.tools === m.server.tools.length && e.view === true
-      && e.compatibility.orchestratinator === m.compatibility.orchestratinator && e.path === 'add-ons/sample', JSON.stringify(e));
+    const release = JSON.parse(readFileSync(join(w.addon, 'release.json'), 'utf8'));
+    row('the index line holds the add-on\'s own addon.json whole, its icon, and what fetches its archive', index.index === 1 && index.addons.length === 1
+      && Object.keys(e).join() === 'manifest,icon,path,archive,size,sha256' && JSON.stringify(e.manifest) === JSON.stringify(m)
+      && e.icon === readFileSync(join(w.in, 'icon.svg'), 'utf8') && e.path === 'add-ons/sample'
+      && e.archive === release.archive && e.size === release.size && e.sha256 === release.sha256, JSON.stringify(e));
     const again = run('pack.mjs', w.in, '--root', w.root);
     row('packing the same files again changes nothing', again.code === 0 && again.out.includes('already holds 1.0.0'), `${again.code} ${again.err}${again.out}`);
     const { folder, files } = unpackTgz(readFileSync(join(w.addon, 'sample-1.0.0.tgz')));
@@ -125,16 +126,16 @@ try {
     manifest(w.in, (x) => { x.version = '1.1.0'; });
     const newer = run('pack.mjs', w.in, '--root', w.root);
     row('a later version replaces the folder, old archive and all', newer.code === 0 && existsSync(join(w.addon, 'sample-1.1.0.tgz')) && !existsSync(join(w.addon, 'sample-1.0.0.tgz'))
-      && JSON.parse(readFileSync(join(w.root, 'index.json'), 'utf8')).addons[0].version === '1.1.0' && run('check.mjs', '--root', w.root).code === 0, `${newer.code} ${newer.err}${newer.out}`);
+      && JSON.parse(readFileSync(join(w.root, 'index.json'), 'utf8')).addons[0].manifest.version === '1.1.0' && run('check.mjs', '--root', w.root).code === 0, `${newer.code} ${newer.err}${newer.out}`);
   }
 
   // Everything wrong is said at once, and a file that is not packed is named.
   {
     const w = fresh();
-    manifest(w.in, (m) => { m.name = 'A name that is far longer than twenty-four characters'; m.homepage = 'https://example.com'; });
+    manifest(w.in, (m) => { m.name = 'A name that is a good deal longer than forty characters'; m.homepage = 'https://example.com'; });
     rmSync(join(w.in, 'README.md'));
     const r = run('validate.mjs', w.in);
-    row('three faults are three sentences', r.code === 1 && r.err.trim().split('\n').length === 3 && r.err.includes('name is longer than 24 characters.')
+    row('three faults are three sentences', r.code === 1 && r.err.trim().split('\n').length === 3 && r.err.includes('name is longer than 40 characters.')
       && r.err.includes('homepage is not a field of manifest_version 1.') && r.err.includes('README.md is not in the folder.'), `${r.code} ${r.err}${r.out}`);
     const p = fresh();
     writeFileSync(join(p.in, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -182,6 +183,54 @@ try {
     row('a connector is given only the environment its manifest names', r.status === 1 && names === 'SAMPLE_GREETING,SAMPLE_KEY', `${r.status} ${r.stderr}`);
   }
 
+  // The sizes: a connector and a view of 4 MB each, packed with the rest and read back.
+  {
+    const most = 4 * 1024 * 1024;
+    const w = fresh();
+    const upTo = (name, open, close) => edit(join(w.in, name), (t) => `${t}${open}${' '.repeat(most - Buffer.byteLength(t) - open.length - close.length)}${close}`);
+    upTo('connector.js', '/*', '*/');
+    upTo('view.html', '<!--', '-->');
+    const p = run('pack.mjs', w.in, '--root', w.root);
+    const c = run('check.mjs', '--root', w.root);
+    row('a connector and a view of 4 MB each are packed, and the list passes with them', p.code === 0 && c.code === 0, `${p.code} ${p.err} / ${c.code} ${c.err}${c.out}`);
+    refused('a view a byte over 4 MB', (d) => edit(join(d, 'view.html'), (t) => `${t}${' '.repeat(most + 1 - Buffer.byteLength(t))}`), 'The view, view.html, is larger than 4 MB.');
+  }
+
+  // Featured: the owner's word, in a file of its own.
+  {
+    const w = fresh();
+    const say = (value) => writeFileSync(join(w.root, 'featured.json'), typeof value === 'string' ? value : JSON.stringify(value));
+    const lines = () => JSON.parse(readFileSync(join(w.root, 'index.json'), 'utf8')).addons.map((e) => [e.manifest.id, e.featured ?? 'absent', Object.keys(e).at(-1)].join(' ')).join();
+    const build = () => run('build-index.mjs', '--root', w.root);
+    const check = () => run('check.mjs', '--root', w.root);
+    run('pack.mjs', w.in, '--root', w.root);
+    manifest(w.in, (m) => { m.id = 'second'; m.name = 'Second'; });
+    say({ featured: ['sample'] });
+    const p = run('pack.mjs', w.in, '--root', w.root);
+    row('an id in featured.json has featured: true on its line, and another has no such field', p.code === 0 && lines() === 'sample true featured,second absent sha256' && check().code === 0, `${p.code} ${p.err} ${lines()}`);
+    say({ featured: [] });
+    const behind = check();
+    row('an index that is not what featured.json says is caught', behind.code === 1 && behind.err.includes('index.json is not what the archives and featured.json say.'), `${behind.code} ${behind.err}${behind.out}`);
+    build();
+    edit(join(w.root, 'index.json'), (t) => { const i = JSON.parse(t); i.addons[1].featured = true; return `${JSON.stringify(i, null, 2)}\n`; });
+    const own = check();
+    row('and so is one that a contributor wrote featured into', own.code === 1 && own.err.includes('index.json is not what the archives and featured.json say.'), `${own.code} ${own.err}${own.out}`);
+    build();
+    manifest(w.in, (m) => { m.featured = true; m.version = '1.0.1'; });
+    const self = run('pack.mjs', w.in, '--root', w.root);
+    row('an add-on that says it of itself is refused', self.code === 1 && self.err.includes('featured is not a field of manifest_version 1.'), `${self.code} ${self.err}${self.out}`);
+    for (const [name, value, words, what] of [
+      ['an id in featured.json that is not in the list', { featured: ['sample', 'gone'] }, 'featured.json names "gone", which is not in add-ons/.', 'true featured'],
+      ['an id in it twice', { featured: ['sample', 'sample'] }, 'featured.json names "sample" twice.', 'true featured'],
+      ['a featured.json that is not a list of ids', { featured: [{ id: 'sample' }] }, 'featured.json is not { "featured": [ids] }.', 'absent sha256'],
+      ['a featured.json that is not JSON', '{', 'featured.json is not { "featured": [ids] }.', 'absent sha256'],
+    ]) {
+      say(value);
+      const b = build(); const c = check();
+      row(`${name} is a fault in check, and the index is built past it`, c.code === 1 && c.err.trim() === words && b.code === 0 && lines() === `sample ${what},second absent sha256`, `${c.code} ${c.err}${c.out} / ${b.code} ${b.err}${b.out} ${lines()}`);
+    }
+  }
+
   // What check catches in a list that was changed after it was packed.
   caught('a file in the folder that is not the archive\'s', (w) => edit(join(w.addon, 'connector.js'), (t) => `${t}\n// later\n`), 'connector.js in the folder is not the connector.js in the archive.');
   caught('an archive that is not the one release.json pins', (w) => {
@@ -192,7 +241,7 @@ try {
   caught('a file missing from the folder', (w) => rmSync(join(w.addon, 'view.html')), 'view.html is in the archive and not in the folder.');
   caught('release.json changed by hand', (w) => edit(join(w.addon, 'release.json'), (t) => t.replace('">=0.20.0"', '">=0.19.0"')), 'release.json is not what tools/pack.mjs writes for this archive.');
   caught('no archive', (w) => rmSync(join(w.addon, 'sample-1.0.0.tgz')), 'the archive release.json names, "sample-1.0.0.tgz", is not there.');
-  caught('the index changed by hand', (w) => edit(join(w.root, 'index.json'), (t) => t.replace('"name": "Sample"', '"name": "Jira"')), 'index.json is not what the archives say.');
+  caught('the index changed by hand', (w) => edit(join(w.root, 'index.json'), (t) => t.replace('"name": "Sample"', '"name": "Jira"')), 'index.json is not what the archives and featured.json say.');
   caught('an archive that unpacks to a folder under another name', (w) => {
     const archive = packTgz(unpackTgz(readFileSync(join(w.addon, 'sample-1.0.0.tgz'))).files, 'other');
     writeFileSync(join(w.addon, 'sample-1.0.0.tgz'), archive);
@@ -216,7 +265,7 @@ try {
     run('pack.mjs', w.in, '--root', w.root);
     commit('sample 1.0.0');
     const first = based();
-    row('a pull request that adds one add-on passes', first.code === 0, `${first.code} ${first.err}${first.out}`);
+    row('a pull request that adds one add-on passes, with nothing said against it', first.code === 0 && first.err === '', `${first.code} ${first.err}${first.out}`);
     writeFileSync(join(w.root, 'tools', 'a.mjs'), '2\n');
     commit('and a tool');
     const judge = based();
@@ -246,6 +295,22 @@ try {
     run('pack.mjs', w.in, '--root', w.root);
     commit('and a second add-on');
     const two = based();
+    row('a pull request that leaves featured.json alone is told nothing of it', !two.err.includes('featured.json'), two.err);
+    git('checkout', '-q', 'main');
+    git('checkout', '-q', '-b', 'third');
+    writeFileSync(join(w.root, 'featured.json'), '{ "featured": ["sample"] }\n');
+    run('build-index.mjs', '--root', w.root);
+    commit('and featured');
+    const own = based();
+    row('one that changes featured.json and index.json alone passes: it is the owner\'s, and is seen for what it is', own.code === 0, `${own.code} ${own.err}${own.out}`);
+    const plain = run('check.mjs', '--root', w.root);
+    row('and the same change passes the check that runs on the main branch', plain.code === 0, `${plain.code} ${plain.err}${plain.out}`);
+    writeFileSync(join(w.root, 'featured.json'), '{ "featured": ["second"] }\n');
+    manifest(w.in, (m) => { m.id = 'second'; m.name = 'Second'; });
+    run('pack.mjs', w.in, '--root', w.root);
+    commit('an add-on that features itself');
+    const itself = based();
+    row('one that brings an add-on and features it is refused', itself.code === 1 && itself.err.trim() === "This changes an add-on and also featured.json. A submission changes one add-on's folder and index.json.", `${itself.code} ${itself.err}${itself.out}`);
     row('two add-ons in one pull request are refused', two.code === 1 && two.err.includes('This changes 2 add-ons (sample, second). One a pull request.'), `${two.code} ${two.err}${two.out}`);
   }
 
@@ -281,7 +346,7 @@ try {
     unpack('a name that climbs out of the folder', gzipSync(climbing), 'is not a name a file in an add-on can have');
     const twice = gunzip(good);
     unpack('one name twice', gzipSync(Buffer.concat([twice.subarray(0, 1024), twice])), 'holds a.js twice');
-    unpack('more than 4 MB unpacked', packTgzLoose(5), 'unpacks to more than 4 MB');
+    unpack('more than 9 MB unpacked', packTgzLoose(10), 'unpacks to more than 9 MB');
     unpack('more than six files', packTgz(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => ({ name: `${x}.js`, data: Buffer.from('1\n') })), 'a'), 'holds more than 6 files');
     void w;
   }
@@ -316,6 +381,10 @@ try {
     row('call refuses a setting the manifest does not have', r.code === 2 && r.err.trim() === 'Sample has no setting "colour". Its settings: greeting, key.', saw(r));
     r = call('echo', '{"text"', '--set', 'key=k');
     row('call refuses arguments that are not a JSON object', r.code === 2 && r.err.includes('The arguments must be a JSON object'), saw(r));
+    const far = fresh();
+    manifest(far.in, (m) => { m.sites = ['example.com']; m.server = { type: 'remote', url: 'https://mcp.example.com/mcp', tools: ['findIssue'] }; delete m.user_config; });
+    r = run('call.mjs', far.in, 'findIssue');
+    row('call says it cannot sign in, for an add-on whose service hosts its tools', r.code === 2 && r.err.trim() === "Sample's tools are at mcp.example.com, and this tool cannot sign in to it. Add the folder in Orchestratinator to try one.", saw(r));
     r = run('call.mjs', w.in);
     row('call with no tool says how it is used', r.code === 2 && r.err.startsWith('Usage: node tools/call.mjs <folder> <tool>'), saw(r));
 

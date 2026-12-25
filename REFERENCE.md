@@ -18,8 +18,8 @@ Everything an add-on can say and do. The [README](README.md) is the short way in
 | File | Needed | What it is |
 |---|---|---|
 | `addon.json` | Required | The manifest |
-| A connector | Optional | One JavaScript file (`.js`, `.cjs` or `.mjs`; `.js` is CommonJS), 1 MB at most |
-| A view | Optional | One HTML file with its script and style inside it, 1 MB at most |
+| A connector | Optional | One JavaScript file (`.js`, `.cjs` or `.mjs`; `.js` is CommonJS), 4 MB at most |
+| A view | Optional | One HTML file with its script and style inside it, 4 MB at most |
 | `icon.svg` | Optional | One SVG, view box `0 0 24 24`, 20 KB at most, with no text, script, image, style sheet or link |
 | `README.md`, `LICENSE` | To share it | Not needed to add a folder on your own computer |
 
@@ -58,10 +58,10 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | Field | Needed | What it is |
 |---|---|---|
 | `manifest_version` | Required | `1` |
-| `id` | Required | Lower case letters, digits and hyphens, starting with a letter, 24 at most. Not `orchestratinator`. Adding a folder whose id is already added replaces that add-on |
-| `name` | Required | 24 characters at most. Two add-ons on one board cannot share a name |
+| `id` | Required | Lower case letters, digits and hyphens, starting with a letter, 24 at most. Not `orchestratinator`. Adding a zip or a folder whose id is already added replaces that add-on |
+| `name` | Required | 40 characters at most. Two add-ons on one board cannot share a name |
 | `version` | Required | Three numbers, `1.2.3` |
-| `description` | Required | One sentence, 80 characters at most |
+| `description` | Required | One sentence, 160 characters at most |
 | `author` | Required | `name` (40 at most) and, if you like, an https `url` |
 | `license` | To share it | One of the SPDX ids under [Licenses](#licenses) |
 | `icon` | Optional | `"icon.svg"` |
@@ -262,7 +262,8 @@ The `<style>` in the template's `view.html` is the board's own look, in light an
 - **Start with the content.** Your icon and name are already in the bar above.
 - **Draw people as initials.** A photo at another site's address won't load.
 - **Use your own icon.** Another company's name is fine where it says what your add-on connects to. Its logo isn't, in the icon or in the window.
-- **Write your icon's colour out,** in a mid tone that shows on light and on dark: `currentColor` comes out black. The template's grey, `#6b7480`, works on both.
+- **Give your icon a ground of its own.** It fills a rounded tile, 64 pixels on your card and 24 in your window's bar, so start with a `<rect width="24" height="24">` in your colour and keep the drawing in the middle two thirds. The tile rounds the corners for you.
+- **Write your icon's colours out:** `currentColor` comes out black.
 
 ### Words
 

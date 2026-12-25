@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Write index.json from the archives under add-ons/.
+ * Write index.json from the archives under add-ons/, and from featured.json.
  *
  *   node tools/build-index.mjs
  *
  * The index is never edited by hand: each line of it is read out of an
- * archive's own addon.json, and tools/check.mjs fails when the two differ.
+ * archive's own addon.json, but for `featured`, which is featured.json's.
+ * tools/check.mjs fails when the index says anything else.
  */
 
 import { writeFileSync } from 'node:fs';

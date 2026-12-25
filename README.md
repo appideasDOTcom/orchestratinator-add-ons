@@ -2,20 +2,24 @@
 
 **Give your agents new tools, and your board new windows.**
 
-This is the public list of add-ons for [Orchestratinator](https://appideas.com/orchestratinator/), the app for running a team of Claude Code agents. An add-on can do one or both of these:
+Add-ons are extras for [Orchestratinator](https://appideas.com/orchestratinator/), the app for running a team of Claude Code agents. An add-on can do one or both of these:
 
-- **Connect your agents to another service.** Its tools show up for the agents on the floors you choose.
-- **Add a window to your board**, like Meetings and Needs you.
+- **Connect your agents to a service you use.** With an add-on for your issue tracker, your agents can look up an issue, file a new one and update it as they work.
+- **Add a window to your board**, like Meetings and Needs you. It shows what its author made it for, such as the open issues in a project or a chart of your numbers.
 
 Every add-on here is free and open source.
 
 ## Get an add-on
 
-1. Open its folder in `add-ons` and read its README.
-2. Download the `.tgz` file and unpack it. You get one folder.
-3. In Orchestratinator, open **Settings ▸ Add-ons** and add that folder.
+1. In Orchestratinator, open **Settings ▸ Add-ons**. This list is there.
+2. Press **Add**, fill in what the add-on needs, and choose the floors that get it.
 
-Orchestratinator shows you what the add-on does before you add it, including whether it runs a program on your computer. Every file is plain text, so you can also read all of it here first.
+You stay in charge of it:
+
+- **Before you add it,** you see what it does, including whether it runs a program on your computer. Every file is plain text, so you can also read all of it here first.
+- **Only the floors you choose** get its tools.
+- **A new version waits** until you press **Update**.
+- **Turn it off or remove it** whenever you like. Removing it also deletes the keys you gave it.
 
 ## Make an add-on
 
@@ -42,7 +46,7 @@ An add-on is a folder with a few text files. You need [Node](https://nodejs.org)
    `--set` fills in a setting. For a real key, `--set-env key=MY_KEY` reads it from your environment variable `MY_KEY`, so it's never part of the command.
 
    No account to test with? Run a small server of your own and add `--stand-in <port>`. Requests your connector makes with `fetch` go there instead, and `tools/stand-in.cjs` shows how they arrive.
-5. **Try it in Orchestratinator.** Add your folder in **Settings ▸ Add-ons**. After a change, add it again: it replaces the last one and keeps its settings.
+5. **Try it in Orchestratinator.** Open **Settings ▸ Add-ons** and drop your folder there. After a change, press **Settings** on its card, then **Add again…**, and drop the folder again. It keeps its settings.
 
 ## Share it
 
@@ -63,11 +67,11 @@ An add-on is a folder with a few text files. You need [Node](https://nodejs.org)
 | | |
 |---|---|
 | **Files** | `addon.json`, `README.md` and `LICENSE`, plus a connector, a view or both |
-| **Name** | 24 characters at most |
-| **Description** | One sentence, 80 characters at most |
+| **Name** | 40 characters at most |
+| **Description** | One sentence, 160 characters at most |
 | **Icon** | Optional. One SVG with the view box `0 0 24 24`, and no text or script in it |
-| **Connector** | One JavaScript file, 1 MB at most, using only what comes with Node |
-| **View** | One HTML file, 1 MB at most, with its script and style inside it |
+| **Connector** | One JavaScript file, 4 MB at most, using only what comes with Node |
+| **View** | One HTML file, 4 MB at most, with its script and style inside it |
 | **License** | An open source license that fits with the GPL, such as MIT, Apache-2.0 or GPL-3.0. The check lists them all |
 
 Three things we ask:

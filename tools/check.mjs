@@ -6,7 +6,8 @@
  *
  * This is what runs on every pull request. With --base it also holds the
  * change to what a submission may be: one add-on's folder and index.json,
- * and a version that only goes up.
+ * and a version that only goes up. Which add-ons are featured is the
+ * repository's owner's to say, so it is never part of a submission.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { needNode } from './addon.mjs';
-import { checkAddon, idsIn, indexText, rootOf, versionOrder } from './repo.mjs';
+import { checkAddon, featuredIn, idsIn, indexText, rootOf, versionOrder } from './repo.mjs';
 
 needNode();
 const root = rootOf();
@@ -24,8 +25,9 @@ for (const id of ids) faults.push(...(await checkAddon(root, id)).faults);
 
 const index = await indexText(root);
 const indexPath = join(root, 'index.json');
+faults.push(...featuredIn(root).faults);
 if (!faults.length && (!existsSync(indexPath) || readFileSync(indexPath, 'utf8') !== index.text)) {
-  faults.push('index.json is not what the archives say. Run tools/build-index.mjs.');
+  faults.push('index.json is not what the archives and featured.json say. Run tools/build-index.mjs.');
 }
 
 const at = process.argv.indexOf('--base');
@@ -41,7 +43,8 @@ if (at !== -1) {
   if (touched.length > 1) faults.push(`This changes ${touched.length} add-ons (${touched.join(', ')}). One a pull request.`);
   for (const id of touched) {
     let before = null;
-    try { before = JSON.parse(git('show', `${base}:add-ons/${id}/release.json`)); } catch { /* new here */ }
+    // Its words are not shown: "fatal: path ... not in main" is git's way of saying the add-on is new.
+    try { before = JSON.parse(execFileSync('git', ['show', `${base}:add-ons/${id}/release.json`], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { /* new here */ }
     const nowPath = join(root, 'add-ons', id, 'release.json');
     if (!before || !existsSync(nowPath)) continue;
     const now = JSON.parse(readFileSync(nowPath, 'utf8'));

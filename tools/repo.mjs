@@ -132,14 +132,40 @@ export async function checkAddon(root, id, { start = true } = {}) {
   return { faults, files, release: expected };
 }
 
-/** index.json's text for this repository as it stands, from the archives alone. */
+/**
+ * The ids featured.json names, { ids, faults }. Kept at the top of the
+ * repository and not in an add-on's own files, so that no author can feature
+ * their own.
+ *
+ * `faults` is for tools/check.mjs alone. The index is built past every one
+ * of them, with what can be read: whoever packs an add-on cannot put right a
+ * file that is not theirs to change. An index with none featured is one the
+ * app features all of.
+ */
+export function featuredIn(root) {
+  const path = join(root, 'featured.json');
+  if (!existsSync(path)) return { ids: [], faults: [] };
+  let said = null;
+  try { said = JSON.parse(readFileSync(path, 'utf8'))?.featured; } catch { /* said below */ }
+  if (!Array.isArray(said) || !said.every((id) => typeof id === 'string')) return { ids: [], faults: ['featured.json is not { "featured": [ids] }.'] };
+  const listed = idsIn(root);
+  const faults = [];
+  for (const id of new Set(said)) {
+    if (!listed.includes(id)) faults.push(`featured.json names ${JSON.stringify(id.slice(0, 80))}, which is not in add-ons/.`);
+    if (said.indexOf(id) !== said.lastIndexOf(id)) faults.push(`featured.json names ${JSON.stringify(id.slice(0, 80))} twice.`);
+  }
+  return { ids: said, faults };
+}
+
+/** index.json's text for this repository as it stands, from the archives and featured.json alone. */
 export async function indexText(root) {
   const addons = [];
   const faults = [];
+  const featured = featuredIn(root);
   for (const id of idsIn(root)) {
     const r = await checkAddon(root, id, { start: false });
     if (r.faults.length) faults.push(...r.faults);
-    else addons.push(indexEntry(r.files, r.release));
+    else addons.push(indexEntry(r.files, r.release, { featured: featured.ids.includes(id) }));
   }
   return { text: json({ index: INDEX, addons }), faults };
 }

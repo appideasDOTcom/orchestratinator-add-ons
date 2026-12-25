@@ -83,6 +83,7 @@ const checked = validateManifest(parsed.raw);
 if (!checked.ok) misuse(`${checked.fault}\nnode tools/validate.mjs says everything that is wrong with a folder.`);
 const m = checked.manifest;
 if (!m.server) misuse(`${m.name} has no connector, so it has no tools.`);
+if (m.server.type === 'remote') misuse(`${m.name}'s tools are at ${new URL(m.server.url).hostname}, and this tool cannot sign in to it. Add the folder in Orchestratinator to try one.`);
 if (!read.files.has(m.server.entry_point)) misuse(`The connector, ${m.server.entry_point}, is not in the folder.`);
 if (!m.server.tools.includes(tool)) misuse(`${m.name} has no tool "${tool}". Its tools: ${m.server.tools.join(', ')}.`);
 
