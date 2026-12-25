@@ -6,6 +6,7 @@ Everything an add-on can say and do. The [README](README.md) is the short way in
 - [addon.json](#addonjson)
 - [Settings](#settings)
 - [The connector](#the-connector)
+- [A sign-in instead of a connector](#a-sign-in-instead-of-a-connector)
 - [The check tool](#the-check-tool)
 - [The view](#the-view)
 - [A view's messages](#a-views-messages)
@@ -68,7 +69,7 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | `compatibility` | To share it | `{ "orchestratinator": ">=0.20.0" }`. An older app refuses to add it and says which version it needs |
 | `sites` | Optional | 4 at most. See below |
 | `user_config` | Optional | 8 settings at most. See [Settings](#settings) |
-| `server` | Optional | The connector. See [The connector](#the-connector) |
+| `server` | Optional | The connector, or a service people sign in to. See [The connector](#the-connector) and [A sign-in instead of a connector](#a-sign-in-instead-of-a-connector) |
 | `view` | Optional | The window. See [The view](#the-view) |
 
 A field that isn't in this table is refused by the check.
@@ -81,7 +82,7 @@ The hosts your add-on talks to. Each is a full host name of two labels or more: 
 
 A site is written out in the manifest and can't come from a setting. If people type their own address, such as `northwind.atlassian.net`, name the domain it has to be under.
 
-People see the list before they add your add-on, as "Says it connects to atlassian.net". The screen says "says" because a connector could reach another host, so review reads your connector for that.
+People see the list before they add your add-on, as "Says it connects to atlassian.net". The screen says "says" because a connector could reach another host, so review reads your connector for that. With [a sign-in](#a-sign-in-instead-of-a-connector) it's "Connects to atlassian.net", because Orchestratinator holds it to the list.
 
 A link in your view to one of these sites opens on a press. A link to any other host asks the person first.
 
@@ -156,6 +157,39 @@ There can be 16 variables, 500 characters each. Names that change how the connec
 **It isn't told who is calling**: not the floor, the desk or the agent.
 
 **Never write a setting to stderr.** The last line Orchestratinator's own copy writes there is shown to the person when it stops answering, cut to 160 characters. What an agent's copy writes there is shown nowhere.
+
+## A sign-in instead of a connector
+
+Some services run an MCP server of their own and let people sign in to it. Then your add-on needs no connector and asks for no key. People press **Add and sign in**, accept in their browser, and their agents have the tools.
+
+```json
+"sites": ["example.com"],
+"server": {
+  "type": "remote",
+  "url": "https://mcp.example.com/v1/mcp",
+  "scopes": ["read:issues", "write:issues"],
+  "tools": ["searchIssues", "create-issue"]
+}
+```
+
+| Field | Needed | What it is |
+|---|---|---|
+| `type` | Required | `"remote"` |
+| `url` | Required | The service's MCP server: an `https` address under one of your `sites`. It may have a query |
+| `scopes` | Optional | What the sign-in asks for. Ask for as little as your tools need: people read it on the service's own page |
+| `tools` | Required | The tools agents get. The server may have more, and no agent sees those. Names can have upper case letters and hyphens here. One the server doesn't have is left out, without an error |
+
+**What doesn't go with it:** `entry_point`, `mcp_config` and `check_tool`. `user_config` is only for an add-on that also has a view.
+
+**`sites` is required**, and has to cover the server and the page people sign in on. Orchestratinator refuses every other address, redirects included, so a sign-in that leads anywhere else is stopped.
+
+**What the service has to support:** the MCP authorization standard, with dynamic client registration for a program that has no secret, PKCE with `S256`, and a return address on `127.0.0.1`. If it doesn't, people read "example.com doesn't allow this sign-in", and nothing in your add-on can change that. Try it before you build on it.
+
+People sign in on the computer the add-on is on, once for every floor. Their agents can do there what that account can do, within your `scopes`.
+
+**Removing the add-on** ends the sign-in at the service too, where the service has a way to do that.
+
+**Review reads your manifest and your view.** The service can change what its tools do without a new version of your add-on, so your README should say so.
 
 ## The check tool
 
@@ -285,9 +319,10 @@ Orchestratinator writes these sentences itself. From you they take names (your a
 
 | Your manifest has | They read |
 |---|---|
-| `server` | "Runs a program on this computer" and "Adds tools for your agents" |
-| `sites` | "Says it connects to example.com" |
-| `server` and no `sites` | "Doesn't say which sites it connects to" |
+| `server` with a connector | "Runs a program on this computer" and "Adds tools for your agents" |
+| `server` with a sign-in | "Adds tools for your agents" |
+| `sites` | "Says it connects to example.com", or "Connects to example.com" with a sign-in |
+| A connector and no `sites` | "Doesn't say which sites it connects to" |
 | `view` | "Adds a window" |
 
 **When an agent wants to use a tool**
@@ -302,6 +337,7 @@ An add-on's tool asks like any other tool. The prompt reads `Sample · echo: tex
 | Your check tool answers `refused` and names the field | "API key was refused" |
 | It answers `refused` and names none | "Its settings were refused" |
 | Your check tool answers `unreachable` | "Can't reach example.com" |
+| Nobody has signed in, the service said no, or the sign-in has run out | "Not signed in", with **Sign in** beside it |
 | The connector doesn't start, or doesn't answer | "Isn't answering", and "It said:" with its last line on stderr |
 | `tools/list` and `server.tools` differ | "Isn't answering", and "It said: its tools differ from its manifest" |
 
