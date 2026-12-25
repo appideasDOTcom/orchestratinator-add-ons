@@ -1,0 +1,311 @@
+# Add-on reference
+
+Everything an add-on can say and do. The [README](README.md) is the short way in, and [`template`](template) is a working add-on to copy.
+
+- [The folder](#the-folder)
+- [addon.json](#addonjson)
+- [Settings](#settings)
+- [The connector](#the-connector)
+- [The check tool](#the-check-tool)
+- [The view](#the-view)
+- [A view's messages](#a-views-messages)
+- [How it should look and read](#how-it-should-look-and-read)
+- [What people see](#what-people-see)
+- [Licenses](#licenses)
+
+## The folder
+
+| File | Needed | What it is |
+|---|---|---|
+| `addon.json` | Required | The manifest |
+| A connector | Optional | One JavaScript file (`.js`, `.cjs` or `.mjs`; `.js` is CommonJS), 1 MB at most |
+| A view | Optional | One HTML file with its script and style inside it, 1 MB at most |
+| `icon.svg` | Optional | One SVG, view box `0 0 24 24`, 20 KB at most, with no text, script, image, style sheet or link |
+| `README.md`, `LICENSE` | To share it | Not needed to add a folder on your own computer |
+
+Only the files the manifest names are read and copied: `addon.json`, the connector, the view and the icon. Anything else in the folder is ignored, so the folder can be a repository's root. It also means a connector can't read a data file you keep beside it: put the data in the connector.
+
+A build step is fine. The built file is the one the manifest names, so it's the one read in review. A file written by hand is the easiest to review.
+
+## addon.json
+
+```json
+{
+  "manifest_version": 1,
+  "id": "sample",
+  "name": "Sample",
+  "version": "1.0.0",
+  "description": "One sentence about what it does.",
+  "author": { "name": "Your name", "url": "https://example.com" },
+  "license": "MIT",
+  "icon": "icon.svg",
+  "compatibility": { "orchestratinator": ">=0.20.0" },
+  "sites": ["example.com"],
+  "user_config": {
+    "key": { "type": "string", "title": "API key", "required": true, "sensitive": true }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "connector.js",
+    "mcp_config": { "env": { "SAMPLE_KEY": "${user_config.key}" } },
+    "tools": ["echo", "check"],
+    "check_tool": "check"
+  },
+  "view": { "entry_point": "view.html", "scope": "board" }
+}
+```
+
+| Field | Needed | What it is |
+|---|---|---|
+| `manifest_version` | Required | `1` |
+| `id` | Required | Lower case letters, digits and hyphens, starting with a letter, 24 at most. Not `orchestratinator`. Adding a folder whose id is already added replaces that add-on |
+| `name` | Required | 24 characters at most. Two add-ons on one board cannot share a name |
+| `version` | Required | Three numbers, `1.2.3` |
+| `description` | Required | One sentence, 80 characters at most |
+| `author` | Required | `name` (40 at most) and, if you like, an https `url` |
+| `license` | To share it | One of the SPDX ids under [Licenses](#licenses) |
+| `icon` | Optional | `"icon.svg"` |
+| `compatibility` | To share it | `{ "orchestratinator": ">=0.20.0" }`. An older app refuses to add it and says which version it needs |
+| `sites` | Optional | 4 at most. See below |
+| `user_config` | Optional | 8 settings at most. See [Settings](#settings) |
+| `server` | Optional | The connector. See [The connector](#the-connector) |
+| `view` | Optional | The window. See [The view](#the-view) |
+
+A field that isn't in this table is refused by the check.
+
+Field names follow the [MCP Bundle manifest](https://github.com/modelcontextprotocol/mcpb) wherever the two overlap.
+
+### sites
+
+The hosts your add-on talks to. Each is a full host name of two labels or more: a domain (`atlassian.net`) or one host under it (`api.atlassian.com`). An entry covers itself and everything under it. Claim as little as is true.
+
+A site is written out in the manifest and can't come from a setting. If people type their own address, such as `northwind.atlassian.net`, name the domain it has to be under.
+
+People see the list before they add your add-on, as "Says it connects to atlassian.net". The screen says "says" because a connector could reach another host, so review reads your connector for that.
+
+A link in your view to one of these sites opens on a press. A link to any other host asks the person first.
+
+## Settings
+
+Each entry of `user_config` is one setting. Orchestratinator draws them in **Settings ▸ Add-ons**, in the order you write them.
+
+| Field | What it is |
+|---|---|
+| The key | Letters, digits, underscores and hyphens, 64 at most, and not digits alone |
+| `type` | `"string"`, `"number"` or `"boolean"` |
+| `title` | Required. The label, 24 characters at most. It also appears [inside sentences](#words) |
+| `description` | Shown only when the pointer rests on the setting, so nobody has to have read it to fill the field in. 120 characters at most |
+| `required` | `true` if the add-on can't work without it. Without it, an empty text, number or key field shows "Optional" |
+| `default` | A value to start with. A sensitive setting can't have one |
+| `options` | Makes a `"string"` a choice from a list: 12 at most, 40 characters each |
+| `sensitive` | `true` for a key or token |
+| `help_url`, `help_label` | An https link under the field, such as where to get a token. The label is 30 characters at most and always on screen, so it's the place to say who needs the setting: "Find it (scoped tokens only)" |
+
+A value is 500 characters at most. There is no pattern rule: whether a value is right is for your [check tool](#the-check-tool) to say.
+
+A sensitive value stays on the person's own computer. Orchestratinator never shows it again and never puts it on a command line.
+
+An add-on can be added once, and has one set of settings for every floor it is on. So it is one account at the other service.
+
+When a new version adds a required setting, the add-on waits until it is filled in. A renamed key is a new key, and the old value is dropped.
+
+## The connector
+
+A connector is a small program that gives agents tools. It speaks [MCP](https://modelcontextprotocol.io) over stdin and stdout, one JSON message a line.
+
+```json
+"server": {
+  "type": "node",
+  "entry_point": "connector.js",
+  "mcp_config": { "env": { "SAMPLE_URL": "https://${user_config.site}" } },
+  "tools": ["search", "check"],
+  "check_tool": "check"
+}
+```
+
+**How it is run.** By the Node that comes with Orchestratinator (24 or later), on the computer of the person who added it. You set no command and no arguments. It runs with Node's permission model on:
+
+- It can read the files in its own folder, and nothing else on the disk.
+- It can't write a file, run a program, start a worker, load native code or use `eval`.
+- It can use the network, and `fetch` is there.
+- Its environment holds only the variables `mcp_config.env` names, plus what the system gives every program (`__CF_USER_TEXT_ENCODING` on macOS, `SystemRoot` on Windows). It has no `HOME`, no `TZ`, no proxy settings and no extra certificate authority. Someone who reaches the internet only through a company proxy can't use a connector.
+- `new RegExp`, `AbortSignal.timeout` and `fetch` with `redirect: "manual"` all work.
+
+**Settings reach it as environment variables.** In an `env` value, `${user_config.<key>}` is replaced by the setting, and can sit inside other text. A number is written in decimal, a boolean as `true` or `false`. A setting left empty takes its `default`. With no default it is replaced by nothing, so `https://${user_config.site}` comes out as `https://`. A variable that comes out completely empty is not set at all. While a required setting is empty, the connector is not started.
+
+There can be 16 variables, 500 characters each. Names that change how the connector itself is run are refused: those starting with `NODE_`, `LD_`, `DYLD_`, `ELECTRON_`, `OPENSSL_` or `SSL_CERT_`.
+
+**Who starts it.** Orchestratinator starts one copy for the check tool and for your view's calls. Each agent's Claude Code starts its own.
+
+**What it has to answer.** `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. Answer `initialize` within 5 seconds, with the protocol version you were sent if you know it and your newest if you don't, and with `serverInfo` holding your manifest's `id` as `name` and its `version`. Answer a request you don't know, or a call for a tool you don't have, with a JSON-RPC error. Several calls can be open at once, so answer each by its id. End within 3 seconds of stdin closing: call `process.exit`, since Node waits for a request that is still open.
+
+**It starts whatever its settings are.** A connector that stops at start on a bad setting can't list its tools, and the check here starts yours with made-up settings. Say what is wrong with a setting in your check tool and in each tool's result.
+
+**stdout carries the protocol's lines and nothing else.** One `console.log` breaks the connector. Write what you need for debugging to stderr.
+
+**Its tools.** `server.tools` lists their names: lower case letters, digits and underscores, 40 characters at most, 40 tools at most. The list has to equal what `tools/list` answers, or no agent is given the connector. In `tools/list` each tool has a `description` and an `inputSchema` of type `object`. Annotations and an `outputSchema` can be declared; nothing reads them.
+
+**Check your own arguments.** A call from your view sends whatever the view sends. Refuse a misspelt argument on a tool that writes; don't drop it.
+
+**A result** is text, because that is what an agent reads, about 20 KB at most. Add `structuredContent` when your view reads the same tool. When a tool fails, answer `isError: true` with plain words: the agent reads exactly those. Write times in UTC.
+
+**Answer within 30 seconds.** A tool that makes several requests shares that time between them.
+
+**It keeps nothing between calls.** More than one copy runs at a time, and any copy can be stopped and started again.
+
+**It isn't told who is calling**: not the floor, the desk or the agent.
+
+**Never write a setting to stderr.** The last line Orchestratinator's own copy writes there is shown to the person when it stops answering, cut to 160 characters. What an agent's copy writes there is shown nowhere.
+
+## The check tool
+
+Optional, and worth having. It is an ordinary tool with no arguments, named in `server.tools` and again as `check_tool`. Orchestratinator calls it when a setting is saved, when the person presses **Try again**, when the app starts, and after a call from your view fails. It is never called on a timer. An agent can call it too, so its line of text is one an agent reads.
+
+Answer within 10 seconds with one line of text and one of these as `structuredContent`. All three are answers, not failures: `isError` is false, also for `refused` and `unreachable`.
+
+| Answer | When |
+|---|---|
+| `{ "status": "ok" }` | The service answered and took the key |
+| `{ "status": "refused", "field": "<key>" }` | The service said no, or the value can't be right. Name the setting to fix: an expired token is the token's field, an address that isn't your service is the site's field |
+| `{ "status": "unreachable", "host": "<host>" }` | The service is down, is limiting requests, or its name doesn't resolve |
+
+Orchestratinator writes the line the person sees from that. Without a check tool it can only say that the add-on isn't answering.
+
+## The view
+
+A view is one HTML file, shown in a window of its own with a bar across the top that Orchestratinator draws: your icon, your name, and a floor picker when there is more than one floor to pick.
+
+```json
+"view": { "entry_point": "view.html", "scope": "board" }
+```
+
+`scope` is `"board"` or `"floor"`. With `"floor"`, the person chooses its floors when they add it, and your view is told only those.
+
+A view is shown in a sandbox:
+
+- It has no network of its own. It reaches your service through your connector's tools.
+- It loads nothing by address: no script, style sheet, font or frame. Images are `data:` only.
+- It has no cookies and no storage.
+- It can't open a window. It asks the page to open a link.
+
+Everything it does goes through messages to the page around it.
+
+## A view's messages
+
+Every message is an object with `orch: 1` and a `type`. Send with `window.parent.postMessage({ orch: 1, type, ... }, '*')`. An unknown type is ignored.
+
+**From the view**
+
+| `type` | With | What it does |
+|---|---|---|
+| `ready` | `api: 1` | Send it first, within 10 seconds of loading. The page answers with `init` |
+| `call` | `id`, `tool`, `arguments` | Calls one of your own connector's tools. Answered by `result` with the same `id`. 4 at once at most, 30 seconds each. The floor isn't passed along: send what your tool needs as arguments |
+| `open` | `url` | Opens an https link in the person's browser. It works only just after a press in your view |
+
+**To the view**
+
+| `type` | With | When it comes |
+|---|---|---|
+| `init` | `api`, `addon`, `theme`, `colors`, `fonts`, `floor`, `floors`, `agent` | Once, after `ready` |
+| `theme` | `theme`, `colors` | When the person changes between light and dark |
+| `floor` | `floor` | When the floor picker changes |
+| `result` | `id`, `ok`, and `content` and `structured`, or `code` and `message` | The answer to a `call` |
+
+`init` in full:
+
+```json
+{
+  "orch": 1, "type": "init", "api": 1,
+  "addon": { "id": "sample", "name": "Sample", "version": "1.0.0" },
+  "theme": "dark",
+  "colors": { "bg": "…", "surface": "…", "surface_2": "…", "border": "…", "text": "…", "muted": "…", "accent": "…", "good": "…", "caution": "…", "bad": "…" },
+  "fonts": { "ui": "…", "mono": "…" },
+  "floor": "website",
+  "floors": [{ "id": "website", "name": "Website" }],
+  "agent": null
+}
+```
+
+The names in `colors` and `fonts` stay the same. Their values can change with a release, so use them as they come. `floors` holds only the floors your add-on was added to, and is empty for scope `"board"`.
+
+A `result` that worked carries the tool's own `content` and `structuredContent` (as `structured`), 1 MB at most. One that didn't carries a `code`:
+
+| `code` | Why |
+|---|---|
+| `off` | The add-on is turned off, or isn't on that floor |
+| `timeout` | 30 seconds passed |
+| `refused` | Your check tool says a setting was refused |
+| `unreachable` | Your check tool says the service can't be reached |
+| `fault` | Anything else. `message` has your tool's own words |
+
+## How it should look and read
+
+Someone who has your window open next to Orchestratinator's own should feel they're in the same app. The template does most of that for you.
+
+### The look
+
+The `<style>` in the template's `view.html` is the board's own look, in light and dark. Keep it whole, and build from these:
+
+| Class | Use it for |
+|---|---|
+| `.bar` | The line of controls at the top. Put `.grow` on the part that takes the spare width |
+| `.btn` | A button. Add `.primary` to the main one, one in a window, or `.danger` to one that deletes |
+| `.input` | A text field, a list to choose from or a text area |
+| `.row` | One line for each thing. Use `<button class="row">` when a press opens it |
+| `.badge` | A short state, such as "In review" |
+| `.quiet`, `.mono` | Text that matters less; ids and code |
+| `.good`, `.caution`, `.bad` | A state's colour. Always with a word, since not everybody sees the colour |
+| `.empty` | The whole window when there's nothing to show, with its first line in `<strong>` |
+
+- **Take colours from the names**, such as `var(--accent)`, and never write one of your own for text. Yours would be right in light or in dark, seldom in both.
+- **Lay it out by width.** The window opens at 900 × 700 and can be made any size.
+- **Start with the content.** Your icon and name are already in the bar above.
+- **Draw people as initials.** A photo at another site's address won't load.
+- **Use your own icon.** Another company's name is fine where it says what your add-on connects to. Its logo isn't, in the icon or in the window.
+- **Write your icon's colour out,** in a mid tone that shows on light and on dark: `currentColor` comes out black. The template's grey, `#6b7480`, works on both.
+
+### Words
+
+- **A setting's `title` is a name, not an instruction:** "API token", not "Enter your API token". It's read inside sentences, as in "Needs its API token" and "API token was refused".
+- **A tool's name and argument names are read by people** when an agent asks to use it. `search_issues` says more than `query2`.
+- **Say what happened, then what to do.** "Jira didn't find NW-412. Check the number." is better than "Error 404".
+- **Say what an empty window is waiting for:** "No open issues", or "Search for an issue to see it here".
+- **Use the app's own words:** floors, agents, board.
+
+### When something is wrong
+
+When your add-on is off, needs a setting or had one refused, or its connector isn't answering, Orchestratinator covers your view and says so. You don't draw those. What's left for you is a `call` that comes back with `timeout`, `unreachable` or `fault`: keep what's on screen, and say it in one line.
+
+## What people see
+
+Orchestratinator writes these sentences itself. From you they take names (your add-on's, its sites', its settings' and its tools') and, when a connector stops answering, its last line on stderr.
+
+**Before they add it**
+
+| Your manifest has | They read |
+|---|---|
+| `server` | "Runs a program on this computer" and "Adds tools for your agents" |
+| `sites` | "Says it connects to example.com" |
+| `server` and no `sites` | "Doesn't say which sites it connects to" |
+| `view` | "Adds a window" |
+
+**When an agent wants to use a tool**
+
+An add-on's tool asks like any other tool. The prompt reads `Sample · echo: text: "hi"`: your name, the tool's name, then every argument and its value, in the order they were sent, cut at 300 characters. Put short arguments first and long text last.
+
+**When something is wrong**
+
+| What happened | They read |
+|---|---|
+| A required setting is empty | "Needs its API key", with your setting's `title` |
+| Your check tool answers `refused` and names the field | "API key was refused" |
+| It answers `refused` and names none | "Its settings were refused" |
+| Your check tool answers `unreachable` | "Can't reach example.com" |
+| The connector doesn't start, or doesn't answer | "Isn't answering", and "It said:" with its last line on stderr |
+| `tools/list` and `server.tools` differ | "Isn't answering", and "It said: its tools differ from its manifest" |
+
+## Licenses
+
+`license` is one of these SPDX ids:
+
+`GPL-3.0-only`, `GPL-3.0-or-later`, `GPL-2.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `Apache-2.0`, `MIT`, `MIT-0`, `ISC`, `0BSD`, `BSD-2-Clause`, `BSD-3-Clause`, `MPL-2.0`, `Unlicense`, `CC0-1.0`, `Zlib`, `BSL-1.0`, `Artistic-2.0`

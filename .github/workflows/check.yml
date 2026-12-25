@@ -1,0 +1,32 @@
+name: check
+
+# Runs on GitHub's own hosted runners. It needs no secret and writes
+# nothing back: the token is read-only, so a pull request from a fork gets
+# exactly what a push here gets.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The tools' own check
+        run: node tools/test.mjs
+      - name: Every add-on, and the index
+        if: github.event_name != 'pull_request'
+        run: node tools/check.mjs
+      - name: Every add-on, the index, and what this pull request changes
+        if: github.event_name == 'pull_request'
+        run: node tools/check.mjs --base "origin/${{ github.base_ref }}"
