@@ -1,0 +1,17 @@
+{
+  "release": 1,
+  "id": "canva",
+  "version": "2.3.0",
+  "compatibility": {
+    "orchestratinator": ">=0.20.0"
+  },
+  "archive": "canva-2.3.0.tgz",
+  "size": 3449,
+  "sha256": "57322e920598697ef5e787a8356a5b5953caf77b690535f37de28dffad74fec4",
+  "files": {
+    "addon.json": "dedf94920b451c418712bc70977590501346c5c495494704619fe155709ecbf3",
+    "icon.svg": "21cd5425587307f7a4c4b65b5560c9fc803b770e13fa5da0ba036dd00be1c194",
+    "LICENSE": "ec7d0ed35f31ecff5b5f6b62fe21223a8af028a2ce24d7a023c45bd52a0e3415",
+    "README.md": "e710339b7b7c16c24430289d6c878b269462bad729000ccd70537c64a75c5eb3"
+  }
+}
