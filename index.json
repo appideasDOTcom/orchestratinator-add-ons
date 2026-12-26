@@ -196,6 +196,114 @@
     {
       "manifest": {
         "manifest_version": 1,
+        "id": "linear",
+        "name": "Linear",
+        "version": "1.2.0",
+        "description": "Lets your agents do the work in your Linear issues, and file, comment on and update them, with Linear's own tools.",
+        "author": {
+          "name": "APP(ideas)",
+          "url": "https://appideas.com"
+        },
+        "license": "MIT",
+        "icon": "icon.svg",
+        "sites": [
+          "linear.app"
+        ],
+        "shared_floors": false,
+        "server": {
+          "type": "remote",
+          "url": "https://mcp.linear.app/mcp",
+          "scopes": [
+            "read",
+            "write"
+          ],
+          "tools": [
+            "GetCurrentUser",
+            "SearchEntities",
+            "RetrieveEntities",
+            "DescribeEntityTypes",
+            "QueryIssueActivity",
+            "ListIssues",
+            "ListIssueLabels",
+            "ListTeams",
+            "ListUsers",
+            "ListCycles",
+            "ListProjects",
+            "ListDocuments",
+            "ExtractImages",
+            "ReadFile",
+            "CreateIssue",
+            "UpdateIssue",
+            "PostComment",
+            "EditComment",
+            "CreateIssueLabel",
+            "CreateDocument",
+            "UpdateDocument",
+            "CreateProject",
+            "UpdateProject",
+            "CreateProjectMilestone",
+            "UpdateProjectMilestone"
+          ],
+          "everyday": [
+            "GetCurrentUser",
+            "SearchEntities",
+            "RetrieveEntities",
+            "DescribeEntityTypes",
+            "QueryIssueActivity",
+            "ListIssues",
+            "ListIssueLabels",
+            "ListTeams",
+            "ListUsers",
+            "ListCycles",
+            "ListProjects",
+            "ListDocuments",
+            "ExtractImages",
+            "ReadFile",
+            {
+              "tool": "CreateIssue",
+              "unless": [
+                "sharedWith",
+                "delegate",
+                "releases",
+                "customerRequest",
+                "synced",
+                "template"
+              ]
+            },
+            {
+              "tool": "UpdateIssue",
+              "unless": [
+                "sharedWith",
+                "delegate",
+                "releases",
+                "team",
+                "template",
+                "snoozedUntil",
+                "shouldSyncSlackThread",
+                "shouldUnsyncSlackThread"
+              ]
+            },
+            {
+              "tool": "PostComment",
+              "unless": [
+                "addToReview"
+              ]
+            }
+          ]
+        },
+        "compatibility": {
+          "orchestratinator": ">=0.20.0"
+        }
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"24\" height=\"24\" fill=\"#DCE8F2\"/><g stroke=\"#0C4E80\"><path d=\"M7.4 5.2v13.6\"/><path d=\"M7.4 6.2h9.8l-2.4 3.4 2.4 3.4H7.4\" fill=\"#F7943F\"/></g></svg>\n",
+      "path": "add-ons/linear",
+      "archive": "linear-1.2.0.tgz",
+      "size": 3588,
+      "sha256": "e8088652dbf7fc195616175d2dad9ccaec72a44915d3dfa7688ab894a87d8bc3"
+    },
+    {
+      "manifest": {
+        "manifest_version": 1,
         "id": "pages-and-databases",
         "name": "Pages and Databases",
         "version": "1.2.0",
