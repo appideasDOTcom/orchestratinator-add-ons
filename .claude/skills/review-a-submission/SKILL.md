@@ -85,8 +85,9 @@ node main/tools/check.mjs --root change --base origin/main
 This starts the connector on your computer, confined, and calls no tool. The
 confinement is a seat belt and the network is open.
 
-Read `judge` on the pull request, not `check`. For somebody's first pull request,
-GitHub may hold both until a maintainer allows them to run.
+Read `judge` on the pull request, not `check`. Until somebody
+has had a pull request merged here, GitHub may hold both at every push, until a
+maintainer allows them to run.
 
 ## 4. Answer
 

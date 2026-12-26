@@ -1,10 +1,15 @@
-# A change to any of these needs the owner's approval before it can be merged.
-# An add-on touches none of them.
+# A change to anything but an add-on needs the owner's approval before it can
+# be merged. The last line that matches a file decides, and a line that names
+# nobody leaves its files with no owner.
 
-# The checks, this file with them, and the tools they run
+*               @appideasDOTcom
 /.github/       @appideasDOTcom
-/tools/         @appideasDOTcom
-# How git writes the files the checks read
 /.gitattributes @appideasDOTcom
-# Which add-ons are featured
-/featured.json  @appideasDOTcom
+/.claude/       @appideasDOTcom
+
+# What an ordinary add-on changes
+/add-ons/
+/index.json
+
+# Our own add-ons
+/add-ons/jira/  @appideasDOTcom
