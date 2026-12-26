@@ -5,7 +5,7 @@
  * (what the app fetches), and release.json (what pins the archive).
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,14 +20,50 @@ export function rootOf(argv = process.argv) {
 
 export const RELEASE = 1;
 export const INDEX = 1;
+/** The most index.json may be: past it the app takes no list at all, for anybody. */
+export const INDEX_MOST = 1024 * 1024;
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
+/** Whether something is there and is a link, to a file or a folder, or to nothing. */
+export const isLink = (path) => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } };
+
+/**
+ * The links among what this list is made of. GitHub gives an app a link's own
+ * text (`../elsewhere/index.json`) and not what it leads to, while every
+ * reader here follows it: so a list with one in it can pass each check and be
+ * unreadable to everybody. None is ever needed.
+ */
+export function linksIn(root) {
+  const top = ['add-ons', 'index.json', 'featured.json'].filter((n) => isLink(join(root, n)));
+  if (top.includes('add-ons')) return top;
+  return [...top, ...idsIn(root).flatMap((id) => readdirSync(join(root, 'add-ons', id)).filter((n) => isLink(join(root, 'add-ons', id, n))).map((n) => `add-ons/${id}/${n}`))];
+}
+
+const inAddons = (root) => (existsSync(join(root, 'add-ons')) ? readdirSync(join(root, 'add-ons')).filter((n) => n !== '.DS_Store').sort() : []);
+const isId = (root, n) => /^[a-z][a-z0-9-]{0,23}$/.test(n) && lstatSync(join(root, 'add-ons', n)).isDirectory();
+
 /** The ids that have a folder under add-ons/, in order. */
 export function idsIn(root) {
-  const dir = join(root, 'add-ons');
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((n) => !n.startsWith('.') && statSync(join(dir, n)).isDirectory()).sort();
+  return inAddons(root).filter((n) => isId(root, n));
+}
+
+/** What else is under add-ons/: a file, a link, or a folder whose name can't be an id. No reader here looks into one, so it is said. */
+export function straysIn(root) {
+  return inAddons(root).filter((n) => !isId(root, n));
+}
+
+/** The names the listed add-ons have, as { id, name }, read from the files beside their archives. */
+function namesIn(root) {
+  return idsIn(root).flatMap((id) => {
+    try { return [{ id, name: String(JSON.parse(readFileSync(join(root, 'add-ons', id, 'addon.json'), 'utf8')).name).trim() }]; } catch { return []; }
+  });
+}
+
+/** Every two listed add-ons with one name, as the app compares them: a board can't hold both. */
+export function sameNames(root) {
+  const all = namesIn(root);
+  return all.flatMap((a, i) => all.slice(0, i).filter((b) => b.name.toLowerCase() === a.name.toLowerCase()).map((b) => `add-ons/${b.id} and add-ons/${a.id} are both named "${a.name}".`));
 }
 
 /** release.json for a set of files and their archive. */
@@ -70,6 +106,8 @@ export function writeAddon(root, files, { again = false } = {}) {
     if (order === 0 && !again) return { fault: `${m.id} ${m.version} is already in add-ons/ with other files. If the public list holds it, a change is a new version. If only your own earlier pack does, pack again with --again.` };
     if (order < 0) return { fault: `${m.id} ${before.version} is listed, and ${m.version} is older.` };
   }
+  const taken = namesIn(root).find((o) => o.id !== m.id && o.name.toLowerCase() === m.name.toLowerCase());
+  if (taken) return { fault: `add-ons/${taken.id} is already named "${taken.name}", and one board can't hold two add-ons with one name.` };
   const archive = packTgz(namesOf(m).map((name) => ({ name, data: files.get(name) })), m.id);
   const release = releaseOf(files, archive);
   if (existsSync(dir)) for (const n of readdirSync(dir)) rmSync(join(dir, n), { recursive: true, force: true });

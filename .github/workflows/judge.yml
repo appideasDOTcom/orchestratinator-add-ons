@@ -1,0 +1,70 @@
+name: judge
+
+# Says whether a pull request may be merged, by the main branch's own tools.
+# A pull request brings its own copy of tools/ and of check.yml, so what
+# check.yml says of it is its own word. This file is always main's:
+# GitHub takes a workflow_run workflow from the default branch and never
+# from the pull request.
+#
+# Two jobs, so that nothing which can write is ever beside an author's files.
+# `judge` has them and no permission at all; `report` has a permission and
+# only judge's result. No secret, no artifact and no cache is used.
+#
+# Its verdict is a commit status named "judge", which a fork cannot post.
+# When check.yml did not run at all there is no status, and the merge waits.
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  judge:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: main, and the pull request's files as data
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+          GIT_LFS_SKIP_SMUDGE: 1
+        run: |
+          git clone -q --branch main "$REPO" main
+          git clone -q --no-checkout main change
+          git -C change fetch -q "$REPO" "$SHA"
+          git -C change checkout -q --detach "$SHA"
+      # First with nothing of the author's started, so that a connector that
+      # got out of its confinement could not change this verdict.
+      - name: The files
+        run: node main/tools/check.mjs --root change --base origin/main --no-start
+      - name: The connectors, started as the app starts them
+        run: node main/tools/check.mjs --root change --base origin/main
+
+  report:
+    needs: judge
+    if: always() && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - name: Post the verdict on the pull request's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RESULT: ${{ needs.judge.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure
+          words="Not passed. Details has what to fix."
+          if [ "$RESULT" = success ]; then
+            state=success
+            words="Nothing wrong."
+          fi
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=judge -f description="$words" -f target_url="$RUN"

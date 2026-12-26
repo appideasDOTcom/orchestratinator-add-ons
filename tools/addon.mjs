@@ -15,7 +15,6 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 
 import { guarded } from './addon-guard.mjs';
 import { envOf, strictFaults, validateManifest } from './addon-manifest.mjs';
@@ -27,11 +26,63 @@ export const PROTOCOL = '2025-11-25';
 /** How long the app gives a connector to answer initialize; the list gives the same. */
 export const ANSWER_MS = 5000;
 const END_MS = 3000;
+/** The longest line the app reads from a connector. */
+const LINE_MOST = 16 * KB * KB;
+/** What is said of a longer one, after the connector's name. */
+export const LONG = `wrote a line longer than ${LINE_MOST / KB / KB} MB, or never ended one.`;
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-/** What template/addon.json has for an author, so that a copy nobody finished is not listed under a name nobody chose. */
-const TEMPLATE_AUTHOR = 'Your name';
+/**
+ * What the template says of itself, so that a copy nobody finished is not
+ * listed: under a name nobody chose, or with a page about another add-on.
+ * tools/test.mjs holds these to the template as it is.
+ */
+const TEMPLATE = { author: 'Your name', id: 'sample', name: 'Sample', description: 'A small add-on to copy:', readme: ["This becomes your add-on's own page", 'A small add-on to copy and make your own.'] };
+
+/**
+ * What a LICENSE file says when it holds the license its manifest names.
+ * Loose on purpose: a short notice that names the license passes, and
+ * another license's text does not.
+ */
+const LICENSE_SAYS = [
+  [/^AGPL-3\.0/, /affero general public license[^]*version 3/i],
+  [/^LGPL-3\.0/, /lesser general public license[^]*version 3/i],
+  [/^LGPL-2\.1/, /lesser general public license[^]*version 2\.1/i],
+  [/^GPL-3\.0/, /gnu general public license[^]*version 3/i],
+  [/^GPL-2\.0/, /gnu general public license[^]*version 2/i],
+  [/^Apache-2\.0$/, /apache license[^]*version 2\.0/i],
+  [/^MIT$/, /permission is hereby granted, free of charge[^]*notice shall be included/i],
+  [/^MIT-0$/, /^(?![^]*notice shall be included)[^]*permission is hereby granted, free of charge/i],
+  [/^(ISC|0BSD)$/, /permission to use, copy, modify,? and(\/or)? distribute this software/i],
+  [/^BSD-[23]-Clause$/, /redistribution and use in source and binary forms/i],
+  [/^MPL-2\.0$/, /mozilla public license[^]*2\.0/i],
+  [/^Unlicense$/, /free and unencumbered software/i],
+  [/^CC0-1\.0$/, /cc0 1\.0|creative commons zero/i],
+  [/^Zlib$/, /provided ['‘]as-is['’], without any express or implied warranty/i],
+  [/^BSL-1\.0$/, /boost software license/i],
+  [/^Artistic-2\.0$/, /artistic license 2\.0/i],
+];
+
+/**
+ * Characters nobody can see, or that turn the text around them the other way:
+ * with one, a name can read as another add-on's. The joiner is left alone
+ * after an emoji, where it is part of one, and both joiners after a letter of
+ * a script that is spelled with them, such as Persian or Hindi.
+ */
+const JOINED = ['Arabic', 'Syriac', 'Mongolian', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Khmer', 'Myanmar'].map((s) => `\\p{Script=${s}}`).join('');
+const HIDDEN = new RegExp(`[\\u00ad\\u061c\\u180e\\u200b\\u200e\\u200f\\u202a-\\u202e\\u2060-\\u206f\\ufeff\\u{e0000}-\\u{e007f}]|(?<![${JOINED}])\\u200c|(?<![${JOINED}\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\ufe0f])\\u200d`, 'u');
+const hiddenIn = (text) => { const c = HIDDEN.exec(text)?.[0]; return c ? `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : null; };
+
+/** The same for every text in a manifest, by its path. */
+function hiddenFaults(value, at = '') {
+  if (typeof value === 'string') {
+    const c = hiddenIn(value);
+    return c ? [`${at} has a character in it that can't be seen (${c}).`] : [];
+  }
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => hiddenFaults(v, Array.isArray(value) ? `${at}[${k}]` : at ? `${at}.${k}` : k));
+}
 
 /**
  * Stop with a sentence on a Node that cannot start a connector as the app
@@ -58,8 +109,40 @@ function textOf(data) {
   }
 }
 
+/**
+ * Give each line a program writes to `onLine`. A line ends at "\n" and
+ * nowhere else, as MCP has it. Not node:readline, which also ends one at
+ * U+2028 and U+2029: JSON writes those as they are, so a tool whose text had
+ * one in it (it comes along with pasted text) read as "not JSON".
+ *
+ * A line longer than the app reads is where it stops, and `onLong` says so.
+ */
+export function linesOf(stream, onLine, onLong) {
+  let rest = '';
+  let over = false;
+  stream.setEncoding('utf8');
+  stream.on('data', (chunk) => {
+    let from = 0;
+    for (let at = chunk.indexOf('\n'); at !== -1 && !over; at = chunk.indexOf('\n', from)) {
+      onLine(rest + chunk.slice(from, at));
+      rest = '';
+      from = at + 1;
+    }
+    if (over) return;
+    rest += chunk.slice(from);
+    if (rest.length <= LINE_MOST) return;
+    over = true;
+    rest = '';
+    stream.pause();
+    onLong();
+  });
+  stream.on('end', () => { if (rest) onLine(rest); });
+}
+
 /** A parsed addon.json out of a file's bytes, or the sentence that says why not. */
 export function manifestOf(data) {
+  // Decoding drops it without a word, and the app's own reader does not.
+  if (data && data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) return { fault: 'addon.json starts with a byte order mark, which Orchestratinator can\'t read. Save it as UTF-8 without one.' };
   const text = data ? textOf(data) : null;
   if (text === null) return { fault: data ? 'addon.json is not text.' : 'addon.json is not in the folder.' };
   try {
@@ -94,12 +177,56 @@ export function readFolder(dir) {
 }
 
 /**
+ * Why a browser would refuse an icon as XML, as part of a sentence, or null.
+ * Node has no reader for XML, and an icon needs little of it: tags that
+ * close in order, attributes in quotes and once each, and one element around
+ * the rest.
+ */
+function xmlFault(text) {
+  const body = text.replace(/^\s*<\?xml[^>]*\?>/, '').replace(/<!--[^]*?-->/g, '');
+  const tag = /<(\/?)([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)((?:\s+[A-Za-z_:][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/y;
+  const open = [];
+  const prefixes = new Set(['xml', 'xmlns', ...[...body.matchAll(/\sxmlns:([\w.-]+)\s*=/g)].map((m) => m[1])]);
+  let seen = false;
+  for (let at = 0; at < body.length;) {
+    if (body[at] !== '<') {
+      const next = body.indexOf('<', at);
+      const words = body.slice(at, next === -1 ? body.length : next);
+      if (!open.length && words.trim()) return 'there is text outside its <svg>';
+      if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/.test(words)) return 'it has an "&" that is not written as "&amp;"';
+      at += words.length;
+      continue;
+    }
+    tag.lastIndex = at;
+    const m = tag.exec(body);
+    if (!m) return `what starts with ${JSON.stringify(body.slice(at, at + 30))} is not a tag`;
+    const [whole, closes, name, attributes, empty] = m;
+    const names = [...attributes.matchAll(/([A-Za-z_:][\w.:-]*)\s*=\s*(?:"[^"]*"|'[^']*')/g)].map((a) => a[1]);
+    if (new Set(names).size !== names.length) return `<${name}> has an attribute twice`;
+    for (const n of [name, ...names]) if (n.includes(':') && !prefixes.has(n.split(':')[0])) return `"${n}" has a prefix the file does not declare`;
+    if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);)/.test(attributes)) return 'it has an "&" that is not written as "&amp;"';
+    if (closes) {
+      if (open.pop() !== name) return `</${name}> closes a tag that is not open`;
+    } else {
+      if (!open.length && seen) return 'it has more than one element at the top';
+      seen = true;
+      if (!empty) open.push(name);
+    }
+    at += whole.length;
+  }
+  return open.length ? `<${open.at(-1)}> is not closed` : null;
+}
+
+/**
  * An icon is drawn as an image, so nothing in it runs wherever it is shown.
  * These are refused all the same: the list's own pages and other people's
  * tools may show it another way, and none of them is needed to draw a mark.
  */
 function iconFaults(text) {
   const faults = [];
+  const broken = xmlFault(text);
+  if (broken) faults.push(`icon.svg is not whole: ${broken}. A browser draws nothing of it.`);
+  if (!/<svg[^>]*\sxmlns\s*=\s*["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(text)) faults.push('icon.svg does not have xmlns="http://www.w3.org/2000/svg", so a browser draws nothing of it.');
   if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(text)) faults.push('icon.svg does not begin with <svg.');
   if (!/<svg[^>]*\bviewBox\s*=\s*["']0 0 24 24["']/i.test(text)) faults.push('icon.svg does not have viewBox="0 0 24 24".');
   const refused = [
@@ -116,7 +243,8 @@ function iconFaults(text) {
  * What a connector loads, as far as its text says: a module named in a
  * require or an import that is not one of Node's own. A name built while it
  * runs cannot be read this way; the start under the app's own flags, in a
- * folder that holds nothing but the add-on, is what proves the rest.
+ * folder that holds nothing but the add-on, is what proves the rest. So a
+ * line that is a comment is passed over, and nothing cleverer is tried.
  */
 function connectorFaults(name, text) {
   const own = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
@@ -127,7 +255,9 @@ function connectorFaults(name, text) {
     /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
     /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
   ];
-  for (const re of patterns) for (const m of text.matchAll(re)) if (!own.has(m[1])) found.add(m[1]);
+  const comment = (at) => /^\s*(\/\/|\/?\*)/.test(text.slice(text.lastIndexOf('\n', at) + 1, at + 1));
+  // (an import's own match can start at the line break before it)
+  for (const re of patterns) for (const m of text.matchAll(re)) if (!own.has(m[1]) && !comment(m.index + m[0].search(/\S/))) found.add(m[1]);
   return [...found].map((m) => `${name} loads ${JSON.stringify(m.slice(0, 80))}, which is not one of Node's built-in modules.`);
 }
 
@@ -144,7 +274,8 @@ function viewFaults(name, text) {
     [/<script\b[^>]*\bsrc\s*=/i, 'a script loaded by address'], [/<link\b[^>]*\bhref\s*=/i, 'a <link> to another file'],
     [/<(iframe|frame|object|embed|base)[\s>/]/i, 'a frame, an object or a base address'],
     [/<meta\b[^>]*\bhttp-equiv\s*=/i, 'a <meta http-equiv>'], [/@import\b/i, 'an @import'],
-    [/\b(src|action|poster|srcset|data)\s*=\s*["']?\s*(https?:)?\/\//i, 'something it loads or sends to by address'],
+    // (with no "https:", a host has to follow: `const data = // a note` is a comment)
+    [/\b(src|action|poster|srcset|data)\s*=\s*["']?\s*(https?:\/\/|\/\/[a-z0-9-]+\.[a-z])/i, 'something it loads or sends to by address'],
     [/url\(\s*["']?\s*(https?:)?\/\//i, 'something it loads or sends to by address'],
   ];
   for (const [re, what] of refused) if (re.test(text)) faults.push(`${name} has ${what}. A view is one file with no network of its own.`);
@@ -225,6 +356,7 @@ function talk(manifest, dir) {
       if (fault) faults.push(fault);
       for (const w of waits.values()) clearTimeout(w.timer);
       if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      child?.stdout?.destroy();
       resolve(faults);
     };
     try {
@@ -239,7 +371,8 @@ function talk(manifest, dir) {
     child.on('exit', (code) => {
       if (!done) finish(`${entry} ended${code === null ? '' : ` with code ${code}`} before it had answered.${quote()}`);
     });
-    createInterface({ input: child.stdout }).on('line', (line) => {
+    linesOf(child.stdout, (line) => {
+      if (done) return;
       let m = null;
       try { m = JSON.parse(line); } catch { finish(`${entry} wrote a line to stdout that is not JSON; stdout carries only its answers.`); return; }
       const w = waits.get(m?.id);
@@ -247,7 +380,7 @@ function talk(manifest, dir) {
       waits.delete(m.id);
       clearTimeout(w.timer);
       w.resolve(m);
-    });
+    }, () => finish(`${entry} ${LONG}`));
     const request = (method, params) => new Promise((res) => {
       const id = ++nextId;
       const timer = setTimeout(() => finish(`${entry} did not answer ${method} within ${ANSWER_MS / 1000} seconds.${quote()}`), ANSWER_MS);
@@ -258,9 +391,20 @@ function talk(manifest, dir) {
       const init = await request('initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'orchestratinator', version: '1' } });
       if (!init.result) { finish(`${entry} answered initialize with an error.${quote()}`); return; }
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
-      const list = await request('tools/list');
-      const tools = list.result?.tools;
-      if (!Array.isArray(tools)) { finish(`${entry} answered tools/list with no list of tools.${quote()}`); return; }
+      const me = init.result.serverInfo;
+      if (me?.name !== manifest.id || me?.version !== manifest.version) faults.push(`${entry} answers initialize as ${JSON.stringify(`${me?.name ?? ''} ${me?.version ?? ''}`.slice(0, 80))}, and addon.json says "${manifest.id} ${manifest.version}".`);
+      // In pages, as the app asks for them.
+      const tools = [];
+      let cursor;
+      for (let page = 0; page < 20; page++) {
+        const list = await request('tools/list', cursor ? { cursor } : undefined);
+        if (!Array.isArray(list.result?.tools)) { finish(`${entry} answered tools/list with no list of tools.${quote()}`); return; }
+        tools.push(...list.result.tools);
+        cursor = list.result.nextCursor;
+        if (!cursor) break;
+      }
+      if (!(await request('ping')).result) faults.push(`${entry} answered ping with an error.`);
+      if (!(await request('orchestratinator/unknown')).error) faults.push(`${entry} answered a request it doesn't know, and not with an error.`);
       const names = tools.map((t) => t?.name);
       const declared = manifest.server.tools;
       for (const n of declared) if (!names.includes(n)) faults.push(`server.tools names "${n}", and ${entry} does not list it.`);
@@ -268,6 +412,8 @@ function talk(manifest, dir) {
       for (const t of tools) {
         if (typeof t?.description !== 'string' || !t.description.trim()) faults.push(`The tool "${t?.name}" has no description.`);
         if (t?.inputSchema?.type !== 'object') faults.push(`The tool "${t?.name}" has no inputSchema of type "object".`);
+        const c = hiddenIn(JSON.stringify(t ?? null));
+        if (c) faults.push(`What tools/list says of "${t?.name}" has a character in it that can't be seen (${c}).`);
       }
       // A name that no argument has would never make it ask.
       for (const e of manifest.server.everyday ?? []) {
@@ -310,7 +456,16 @@ export async function faultsOf(files, { start = true } = {}) {
   if (parsed.fault) return [parsed.fault, ...words];
   const { raw } = parsed;
   const strict = strictFaults(raw);
-  if (raw?.author?.name === TEMPLATE_AUTHOR) strict.push(`author.name is still the template's "${TEMPLATE_AUTHOR}".`);
+  if (raw?.author?.name === TEMPLATE.author) strict.push(`author.name is still the template's "${TEMPLATE.author}".`);
+  for (const k of ['id', 'name']) if (raw?.[k] === TEMPLATE[k]) strict.push(`${k} is still the template's "${TEMPLATE[k]}".`);
+  if (typeof raw?.description === 'string' && raw.description.startsWith(TEMPLATE.description)) strict.push('description is still the template\'s.');
+  const says = (name) => (files.has(name) ? textOf(files.get(name)) ?? '' : '').replace(/\s+/g, ' ');
+  if (TEMPLATE.readme.some((t) => says('README.md').includes(t))) strict.push('README.md is still the template\'s, or has its first comment in it.');
+  const license = typeof raw?.license === 'string' ? raw.license.trim() : '';
+  const wants = LICENSE_SAYS.find(([id]) => id.test(license))?.[1];
+  if (wants && says('LICENSE').trim() && !wants.test(says('LICENSE'))) strict.push(`license is ${license}, and LICENSE does not hold that license's text.`);
+  if (says('LICENSE').includes(TEMPLATE.author)) strict.push(`LICENSE still has the template's "${TEMPLATE.author}" in it.`);
+  strict.push(...hiddenFaults(raw));
   if (raw && typeof raw === 'object' && !raw.compatibility) strict.push('compatibility.orchestratinator is missing: the list says which version of Orchestratinator an add-on needs, as ">=0.20.0".');
   const first = validateManifest(raw);
   if (!first.ok) return [first.fault, ...strict, ...words];

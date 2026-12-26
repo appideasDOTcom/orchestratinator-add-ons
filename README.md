@@ -26,7 +26,7 @@ You stay in charge of it:
 An add-on is a folder with a few text files. You need [Node](https://nodejs.org) 24 or later, and there is nothing else to install.
 
 1. **Copy the template.** Fork and clone this repository, then copy its `template` folder to a place outside it.
-2. **Make it yours.** Start with `addon.json`: the id, name, version, description and author. Then change the two parts, and read their comments as you go:
+2. **Make it yours.** Start with `addon.json`: the id, name, version, description and author. Write a README of your own, and put your license's text in `LICENSE`. The template's own license, MIT-0, lets you pick any license on the list. Then change the two parts, and read their comments as you go:
    - `connector.js` is a small program that gives agents their tools.
    - `view.html` is the window. It already has Orchestratinator's look, in light and dark.
 
@@ -58,7 +58,9 @@ An add-on is a folder with a few text files. You need [Node](https://nodejs.org)
 
    Changed something before sharing it? Pack it again with `--again`.
 
-2. **Open a pull request** with that one folder and `index.json`, and nothing else. The same checks run on it.
+2. **Open a pull request** with that one folder and `index.json`, and nothing else. The same checks run on it, and then a person reads it. The reference says [what review refuses](REFERENCE.md#what-review-refuses).
+
+   To take your add-on off the list, open an issue. A pull request can't remove one.
 
 **To update it,** raise the version in `addon.json`, then pack it and open a pull request again. A version that is already listed never changes.
 
@@ -70,6 +72,7 @@ An add-on is a folder with a few text files. You need [Node](https://nodejs.org)
 | **Name** | 40 characters at most |
 | **Description** | One sentence, 160 characters at most |
 | **Icon** | Optional. One SVG with the view box `0 0 24 24`, and no text or script in it |
+| **README and license** | Your own README, and the text of the license you name |
 | **Connector** | One JavaScript file, 4 MB at most, using only what comes with Node |
 | **View** | One HTML file, 4 MB at most, with its script and style inside it |
 | **License** | An open source license that fits with the GPL, such as MIT, Apache-2.0 or GPL-3.0. The check lists them all |
@@ -79,6 +82,10 @@ Three things we ask:
 - **Keep it free.** Your README can link to your own website, including one that sells something.
 - **Name every site it connects to**, under `sites` in `addon.json`. People see that list before they add it. If people type an address into a setting, refuse any that is not under `sites` before you send a request, and never follow a redirect with a key in the request.
 - **Use another company's name if you need it, never its logo.** "Jira" tells people what an add-on connects to. Draw an icon of your own, and keep the logo out of your window too.
+
+## License
+
+The tools and the pages here are GPL-3.0. See [LICENSE](LICENSE). The template is [MIT-0](template/LICENSE), and each add-on has a license of its own.
 
 ## Everything else
 

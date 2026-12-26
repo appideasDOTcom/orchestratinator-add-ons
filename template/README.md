@@ -16,7 +16,7 @@ A small add-on to copy and make your own. It gives agents four tools and adds a 
 
 - Ask an agent to use **echo**, and it gets your text back with a greeting in front.
 - Ask an agent to use **whoami**, and it says whether a key is saved. It never shows the key.
-- Ask an agent to use **page_title**, and it fetches the page at `example.com` and gives its title.
+- Ask an agent to use **page_title**, and it fetches a page at `example.com` and gives its title.
 - Ask an agent to use **check**, and it says whether the key is accepted and whether `example.com` answers.
 - Type in the **Sample** window and press **Echo** to run the same tool yourself.
 
@@ -33,10 +33,10 @@ A small add-on to copy and make your own. It gives agents four tools and adds a 
 
 <!-- Every site it talks to, and what it sends there. Say so if there are none. -->
 
-Only `example.com`. **page_title** and **check** ask it for its front page. They send it no key and nothing you typed. The window has a link to it.
+Only `example.com`. **check** asks it for its front page, and **page_title** for the page an agent names. Neither sends it your key. The window has a link to it.
 
 ## License
 
 <!-- The same license as in addon.json and the LICENSE file. -->
 
-GPL-3.0-only
+MIT-0

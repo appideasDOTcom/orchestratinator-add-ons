@@ -2,12 +2,16 @@
 /**
  * Check the whole list: every add-on's folder, and index.json.
  *
- *   node tools/check.mjs [--base <git ref>]
+ *   node tools/check.mjs [--base <git ref>] [--no-start]
  *
  * This is what runs on every pull request. With --base it also holds the
  * change to what a submission may be: one add-on's folder and index.json,
  * and a version that only goes up. Which add-ons are featured is the
- * repository's owner's to say, so it is never part of a submission.
+ * repository's owner's to say, so it is never part of a submission. Nor is
+ * taking an add-on off the list: a pull request that does is always refused
+ * here, and the owner removes one on the main branch.
+ *
+ * --no-start judges the files alone and starts no connector.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -15,13 +19,24 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { needNode } from './addon.mjs';
-import { checkAddon, featuredIn, idsIn, indexText, rootOf, versionOrder } from './repo.mjs';
+import { INDEX_MOST, checkAddon, featuredIn, idsIn, indexText, isLink, linksIn, rootOf, sameNames, straysIn, versionOrder } from './repo.mjs';
 
 needNode();
 const root = rootOf();
+const at = process.argv.indexOf('--base');
+const base = at === -1 ? null : process.argv[at + 1];
+if (at !== -1 && (!base || base.startsWith('-'))) {
+  console.error('Usage: node tools/check.mjs [--base <git ref>] [--no-start]');
+  process.exit(2);
+}
 const faults = [];
 const ids = idsIn(root);
-for (const id of ids) faults.push(...(await checkAddon(root, id)).faults);
+const link = (path) => `${path} is a link. Every file in the list is the file itself.`;
+const links = linksIn(root);
+for (const path of links) faults.push(link(path));
+for (const name of straysIn(root)) faults.push(`add-ons/${name} is not an add-on's folder. add-ons/ holds one folder for each add-on, named for its id, and nothing else.`);
+for (const id of ids) faults.push(...(await checkAddon(root, id, { start: !process.argv.includes('--no-start') })).faults);
+faults.push(...sameNames(root));
 
 const index = await indexText(root);
 const indexPath = join(root, 'index.json');
@@ -29,12 +44,15 @@ faults.push(...featuredIn(root).faults);
 if (!faults.length && (!existsSync(indexPath) || readFileSync(indexPath, 'utf8') !== index.text)) {
   faults.push('index.json is not what the archives and featured.json say. Run tools/build-index.mjs.');
 }
+if (Buffer.byteLength(index.text) > INDEX_MOST) faults.push('index.json is larger than 1 MB, and the app takes no list larger than that.');
 
-const at = process.argv.indexOf('--base');
-if (at !== -1) {
-  const base = process.argv[at + 1];
+if (base) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
-  const changed = git('diff', '--name-only', `${base}...HEAD`).split('\n').filter(Boolean);
+  // --no-renames: a file that was moved is otherwise named by its new place
+  // alone, and nobody is told what is gone. -z: a name is given as it is.
+  const changed = git('diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`).split('\0').filter(Boolean);
+  // Anywhere else in the repository too, when a pull request brings it.
+  for (const path of changed) if (!links.includes(path) && !path.startsWith('add-ons/') && isLink(join(root, path))) faults.push(link(path));
   const touched = [...new Set(changed.filter((p) => p.startsWith('add-ons/')).map((p) => p.split('/')[1]))];
   const others = changed.filter((p) => !p.startsWith('add-ons/') && p !== 'index.json');
   // A submission that also changes the tools has changed its own judge: the
@@ -46,8 +64,11 @@ if (at !== -1) {
     // Its words are not shown: "fatal: path ... not in main" is git's way of saying the add-on is new.
     try { before = JSON.parse(execFileSync('git', ['show', `${base}:add-ons/${id}/release.json`], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { /* new here */ }
     const nowPath = join(root, 'add-ons', id, 'release.json');
+    if (before && !existsSync(nowPath)) faults.push(`This takes add-ons/${id} off the list. Only the list's owner does that.`);
     if (!before || !existsSync(nowPath)) continue;
-    const now = JSON.parse(readFileSync(nowPath, 'utf8'));
+    let now = null;
+    try { now = JSON.parse(readFileSync(nowPath, 'utf8')); } catch { /* checkAddon has said it */ }
+    if (!now) continue;
     const order = versionOrder(String(now.version), String(before.version));
     if (order < 0) faults.push(`add-ons/${id}: ${before.version} is listed, and ${now.version} is older.`);
     if (order === 0 && now.sha256 !== before.sha256) faults.push(`add-ons/${id}: ${now.version} is already listed with other files. A change is a new version.`);

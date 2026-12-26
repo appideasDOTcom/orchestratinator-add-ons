@@ -1,0 +1,4 @@
+# Every file is kept byte for byte. An archive holds the bytes its author
+# packed, and the check compares them with the files beside it. Git for
+# Windows would otherwise turn line endings into CRLF on the way out.
+* -text

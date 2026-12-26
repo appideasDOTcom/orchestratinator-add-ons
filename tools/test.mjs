@@ -18,6 +18,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
+import { faultsOf, readFolder } from './addon.mjs';
+import { writeAddon } from './repo.mjs';
+import { envOf, needsOf, saysOf, validateManifest } from './addon-manifest.mjs';
 import { packTgz, unpackTgz } from './tar.mjs';
 
 const tools = dirname(fileURLToPath(import.meta.url));
@@ -35,15 +38,29 @@ function row(name, ok, seen) {
 const edit = (file, change) => writeFileSync(file, change(readFileSync(file, 'utf8')));
 const manifest = (dir, change) => edit(join(dir, 'addon.json'), (text) => { const m = JSON.parse(text); change(m); return `${JSON.stringify(m, null, 2)}\n`; });
 
+// Windows' own. First on PATH in Git Bash is another, which reads "C:" as a computer's name.
+const TAR = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+
+/**
+ * The names in a connector's environment that its manifest is answerable for,
+ * as code for a connector to run. macOS adds a name of its own (__CF_...) to
+ * every program. Windows adds eleven, which the app empties but for two
+ * (REFERENCE.md, "Limits on a connector"): one that is not empty still shows.
+ */
+const GIVEN = `Object.keys(process.env).filter((k) => !k.startsWith('__CF') && !(process.platform === 'win32' && (/^(SYSTEMROOT|USERPROFILE)$/i.test(k)
+  || (process.env[k] === '' && /^(HOMEDRIVE|HOMEPATH|LOGONSERVER|PATH|SYSTEMDRIVE|TEMP|USERDOMAIN|USERNAME|WINDIR)$/i.test(k))))).sort().join(',')`;
+
 let n = 0;
 /** A new place to work: a copy of the template to change, and an empty list. */
 function fresh() {
   const at = join(scratch, String(++n));
   mkdirSync(join(at, 'root'), { recursive: true });
   cpSync(template, join(at, 'in'), { recursive: true });
-  // The template's author is a placeholder the list refuses: every row but its own starts from a finished copy.
-  manifest(join(at, 'in'), (m) => { m.author = { name: 'Test Author' }; });
-  return { in: join(at, 'in'), root: join(at, 'root'), addon: join(at, 'root', 'add-ons', 'sample') };
+  // What the template says of itself is refused by the list: every row but its own starts from a finished copy.
+  manifest(join(at, 'in'), (m) => { m.id = 'notes'; m.name = 'Notes'; m.description = 'Adds four tools and a window.'; m.author = { name: 'Test Author' }; });
+  writeFileSync(join(at, 'in', 'README.md'), '# Notes\n\nWhat it does.\n');
+  edit(join(at, 'in', 'LICENSE'), (t) => t.replace('Your name', 'Test Author'));
+  return { in: join(at, 'in'), root: join(at, 'root'), addon: join(at, 'root', 'add-ons', 'notes') };
 }
 
 function run(tool, ...args) {
@@ -84,12 +101,12 @@ try {
   {
     const w = fresh();
     const v = run('validate.mjs', w.in);
-    row('the template, with an author, passes validate, and is told no tool was called', v.code === 0 && v.out.includes('4 tools, a view') && v.out.includes('No tool was called.'), `${v.code} ${v.err}${v.out}`);
+    row('a finished copy of the template passes validate, and is told no tool was called', v.code === 0 && v.out.includes('4 tools, a view') && v.out.includes('No tool was called.'), `${v.code} ${v.err}${v.out}`);
     const untouched = run('validate.mjs', template);
-    row('the template as it is copied is refused for its author alone', untouched.code === 1 && untouched.err.trim() === 'author.name is still the template\'s "Your name".', `${untouched.code} ${untouched.err}${untouched.out}`);
+    row('the template as it is copied is refused for what it says of itself, and for nothing else', untouched.code === 1 && untouched.err.trim().split('\n').join('|') === ['author.name is still the template\'s "Your name".', 'id is still the template\'s "sample".', 'name is still the template\'s "Sample".', 'description is still the template\'s.', 'README.md is still the template\'s, or has its first comment in it.', 'LICENSE still has the template\'s "Your name" in it.'].join('|'), `${untouched.code} ${untouched.err}${untouched.out}`);
     const p = run('pack.mjs', w.in, '--root', w.root);
     row('pack writes the folder, the archive, release.json and the index', p.code === 0
-      && ['addon.json', 'connector.js', 'view.html', 'icon.svg', 'LICENSE', 'README.md', 'release.json', 'sample-1.0.0.tgz'].every((f) => existsSync(join(w.addon, f)))
+      && ['addon.json', 'connector.js', 'view.html', 'icon.svg', 'LICENSE', 'README.md', 'release.json', 'notes-1.0.0.tgz'].every((f) => existsSync(join(w.addon, f)))
       && readdirSync(w.addon).length === 8 && existsSync(join(w.root, 'index.json')), `${p.code} ${p.err}${p.out}`);
     const c = run('check.mjs', '--root', w.root);
     row('check passes what pack wrote', c.code === 0 && c.out.includes('1 add-on.'), `${c.code} ${c.err}${c.out}`);
@@ -99,33 +116,33 @@ try {
     const release = JSON.parse(readFileSync(join(w.addon, 'release.json'), 'utf8'));
     row('the index line holds the add-on\'s own addon.json whole, its icon, and what fetches its archive', index.index === 1 && index.addons.length === 1
       && Object.keys(e).join() === 'manifest,icon,path,archive,size,sha256' && JSON.stringify(e.manifest) === JSON.stringify(m)
-      && e.icon === readFileSync(join(w.in, 'icon.svg'), 'utf8') && e.path === 'add-ons/sample'
+      && e.icon === readFileSync(join(w.in, 'icon.svg'), 'utf8') && e.path === 'add-ons/notes'
       && e.archive === release.archive && e.size === release.size && e.sha256 === release.sha256, JSON.stringify(e));
     const again = run('pack.mjs', w.in, '--root', w.root);
     row('packing the same files again changes nothing', again.code === 0 && again.out.includes('already holds 1.0.0'), `${again.code} ${again.err}${again.out}`);
-    const { folder, files } = unpackTgz(readFileSync(join(w.addon, 'sample-1.0.0.tgz')));
-    row('the archive holds the six files in a folder named the id, and nothing else', folder === 'sample' && files.map((f) => f.name).join() === 'LICENSE,README.md,addon.json,connector.js,icon.svg,view.html'
+    const { folder, files } = unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz')));
+    row('the archive holds the six files in a folder named the id, and nothing else', folder === 'notes' && files.map((f) => f.name).join() === 'LICENSE,README.md,addon.json,connector.js,icon.svg,view.html'
       && files.every((f) => f.data.equals(readFileSync(join(w.in, f.name)))), `${folder}: ${files.map((f) => f.name).join()}`);
     // What a person does with it: the system's own tar, into an empty folder.
     const out = join(scratch, 'unpacked');
     mkdirSync(out);
     let made = '';
-    try { execFileSync('tar', ['-xzf', join(w.addon, 'sample-1.0.0.tgz'), '-C', out], { windowsHide: true }); made = readdirSync(out).join(); } catch (e2) { made = `tar: ${e2.message}`; }
-    row('the system\'s own tar unpacks it to one folder that validates', made === 'sample' && readdirSync(join(out, 'sample')).length === 6 && run('validate.mjs', join(out, 'sample')).code === 0, made);
+    try { execFileSync(TAR, ['-xzf', join(w.addon, 'notes-1.0.0.tgz'), '-C', out], { windowsHide: true }); made = readdirSync(out).join(); } catch (e2) { made = `tar: ${e2.message}`; }
+    row('the system\'s own tar unpacks it to one folder that validates', made === 'notes' && readdirSync(join(out, 'notes')).length === 6 && run('validate.mjs', join(out, 'notes')).code === 0, made);
 
     // A version only goes up, and a listed version is never other bytes.
     edit(join(w.in, 'README.md'), (t) => `${t}\nMore.\n`);
     const same = run('pack.mjs', w.in, '--root', w.root);
     row('the same version with other files is refused', same.code === 1 && same.err.includes('is already in add-ons/ with other files.') && same.err.includes('--again'), `${same.code} ${same.err}${same.out}`);
     const over = run('pack.mjs', w.in, '--root', w.root, '--again');
-    row('and --again packs over an author\'s own earlier pack', over.code === 0 && unpackTgz(readFileSync(join(w.addon, 'sample-1.0.0.tgz'))).files.find((f) => f.name === 'README.md').data.toString().endsWith('More.\n')
+    row('and --again packs over an author\'s own earlier pack', over.code === 0 && unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz'))).files.find((f) => f.name === 'README.md').data.toString().endsWith('More.\n')
       && run('check.mjs', '--root', w.root).code === 0, `${over.code} ${over.err}${over.out}`);
     manifest(w.in, (x) => { x.version = '0.9.0'; });
     const older = run('pack.mjs', w.in, '--root', w.root);
     row('an older version is refused', older.code === 1 && older.err.includes('is older'), `${older.code} ${older.err}${older.out}`);
     manifest(w.in, (x) => { x.version = '1.1.0'; });
     const newer = run('pack.mjs', w.in, '--root', w.root);
-    row('a later version replaces the folder, old archive and all', newer.code === 0 && existsSync(join(w.addon, 'sample-1.1.0.tgz')) && !existsSync(join(w.addon, 'sample-1.0.0.tgz'))
+    row('a later version replaces the folder, old archive and all', newer.code === 0 && existsSync(join(w.addon, 'notes-1.1.0.tgz')) && !existsSync(join(w.addon, 'notes-1.0.0.tgz'))
       && JSON.parse(readFileSync(join(w.root, 'index.json'), 'utf8')).addons[0].manifest.version === '1.1.0' && run('check.mjs', '--root', w.root).code === 0, `${newer.code} ${newer.err}${newer.out}`);
   }
 
@@ -154,7 +171,7 @@ try {
   refused('no compatibility', (d) => manifest(d, (m) => { delete m.compatibility; }), 'compatibility.orchestratinator is missing');
   refused('a licence the list does not take', (d) => manifest(d, (m) => { m.license = 'Proprietary'; }), 'is not one of the SPDX ids the list takes');
   refused('a field the manifest does not know', (d) => manifest(d, (m) => { m.homepage = 'https://example.com'; }), 'homepage is not a field of manifest_version 1.');
-  refused('a manifest fault is said as the app says it', (d) => manifest(d, (m) => { m.id = 'Sample'; }), 'id is not lower case letters');
+  refused('a manifest fault is said as the app says it', (d) => manifest(d, (m) => { m.id = 'Notes'; }), 'id is not lower case letters');
   refused('a connector that is not in the folder', (d) => rmSync(join(d, 'connector.js')), 'The connector, connector.js, is not in the folder.');
   refused('a file that is not text', (d) => writeFileSync(join(d, 'icon.svg'), Buffer.from([0x3c, 0x73, 0x76, 0x67, 0xff, 0xfe, 0x00])), 'icon.svg is not text.');
   refused('an icon with a script', (d) => edit(join(d, 'icon.svg'), (t) => t.replace('</svg>', '<script>1</script></svg>')), 'icon.svg has a script in it.');
@@ -176,7 +193,9 @@ try {
   }
   refused('a tool with no description', (d) => edit(join(d, 'connector.js'), (t) => t.replace("description: 'Return the given text after the greeting.',", "description: '',")), 'The tool "echo" has no description.');
   // The next four start the connector for real, under the app's flags.
-  refused('a connector that reads a file outside its folder', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nrequire('node:fs').readFileSync(require('node:os').homedir() + '/.gitconfig');")), 'connector.js ended with code 1 before it had answered. It said:');
+  // (a file that is there on every computer, or the row passes with no flags at all)
+  writeFileSync(join(scratch, 'outside.txt'), 'x');
+  refused('a connector that reads a file outside its folder', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", `'use strict';\nrequire('node:fs').readFileSync(${JSON.stringify(join(scratch, 'outside.txt'))});`)), 'connector.js ended with code 1 before it had answered. It said:');
   refused('a connector that starts another program', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nrequire('node:child_process').execFileSync('/bin/echo', ['x']);")), 'connector.js ended with code 1 before it had answered. It said:');
   refused('a connector that writes words to stdout', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nconsole.log('starting');")), 'connector.js wrote a line to stdout that is not JSON');
   refused('a connector that stays after stdin closes', (d) => edit(join(d, 'connector.js'), (t) => t.replace("process.stdin.on('end', () => process.exit(0));", 'setInterval(() => {}, 1000);')), 'connector.js did not end within 3 seconds of stdin closing.');
@@ -184,11 +203,15 @@ try {
   {
     // What a connector is started with: only what its manifest names.
     const w = fresh();
-    edit(join(w.in, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nprocess.stderr.write('ENV ' + Object.keys(process.env).sort().join(',') + '\\n'); process.exit(3);"));
+    edit(join(w.in, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\nprocess.stderr.write('ENV ' + GIVEN + '\\n'); process.exit(3);".replace('GIVEN', () => GIVEN)));
     const r = spawnSync(process.execPath, [join(tools, 'validate.mjs'), w.in], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ADDON_TEST_SECRET: 'not-for-a-connector' } });
-    const names = /ENV ([A-Za-z0-9_,]*)/.exec(r.stderr)?.[1].split(',').filter((k) => k !== 'SystemRoot' && k !== '__CF_USER_TEXT_ENCODING').join();
+    const names = /ENV ([A-Za-z0-9_,]*)/.exec(r.stderr)?.[1];
     row('a connector is given only the environment its manifest names', r.status === 1 && names === 'SAMPLE_GREETING,SAMPLE_KEY', `${r.status} ${r.stderr}`);
   }
+
+  await manifestRows();
+  await signInRows();
+  await fileRows();
 
   // The sizes: a connector and a view of 4 MB each, packed with the rest and read back.
   {
@@ -212,9 +235,9 @@ try {
     const check = () => run('check.mjs', '--root', w.root);
     run('pack.mjs', w.in, '--root', w.root);
     manifest(w.in, (m) => { m.id = 'second'; m.name = 'Second'; });
-    say({ featured: ['sample'] });
+    say({ featured: ['notes'] });
     const p = run('pack.mjs', w.in, '--root', w.root);
-    row('an id in featured.json has featured: true on its line, and another has no such field', p.code === 0 && lines() === 'sample true featured,second absent sha256' && check().code === 0, `${p.code} ${p.err} ${lines()}`);
+    row('an id in featured.json has featured: true on its line, and another has no such field', p.code === 0 && lines() === 'notes true featured,second absent sha256' && check().code === 0, `${p.code} ${p.err} ${lines()}`);
     say({ featured: [] });
     const behind = check();
     row('an index that is not what featured.json says is caught', behind.code === 1 && behind.err.includes('index.json is not what the archives and featured.json say.'), `${behind.code} ${behind.err}${behind.out}`);
@@ -227,35 +250,101 @@ try {
     const self = run('pack.mjs', w.in, '--root', w.root);
     row('an add-on that says it of itself is refused', self.code === 1 && self.err.includes('featured is not a field of manifest_version 1.'), `${self.code} ${self.err}${self.out}`);
     for (const [name, value, words, what] of [
-      ['an id in featured.json that is not in the list', { featured: ['sample', 'gone'] }, 'featured.json names "gone", which is not in add-ons/.', 'true featured'],
-      ['an id in it twice', { featured: ['sample', 'sample'] }, 'featured.json names "sample" twice.', 'true featured'],
-      ['a featured.json that is not a list of ids', { featured: [{ id: 'sample' }] }, 'featured.json is not { "featured": [ids] }.', 'absent sha256'],
+      ['an id in featured.json that is not in the list', { featured: ['notes', 'gone'] }, 'featured.json names "gone", which is not in add-ons/.', 'true featured'],
+      ['an id in it twice', { featured: ['notes', 'notes'] }, 'featured.json names "notes" twice.', 'true featured'],
+      ['a featured.json that is not a list of ids', { featured: [{ id: 'notes' }] }, 'featured.json is not { "featured": [ids] }.', 'absent sha256'],
       ['a featured.json that is not JSON', '{', 'featured.json is not { "featured": [ids] }.', 'absent sha256'],
     ]) {
       say(value);
       const b = build(); const c = check();
-      row(`${name} is a fault in check, and the index is built past it`, c.code === 1 && c.err.trim() === words && b.code === 0 && lines() === `sample ${what},second absent sha256`, `${c.code} ${c.err}${c.out} / ${b.code} ${b.err}${b.out} ${lines()}`);
+      row(`${name} is a fault in check, and the index is built past it`, c.code === 1 && c.err.trim() === words && b.code === 0 && lines() === `notes ${what},second absent sha256`, `${c.code} ${c.err}${c.out} / ${b.code} ${b.err}${b.out} ${lines()}`);
     }
   }
 
   // What check catches in a list that was changed after it was packed.
   caught('a file in the folder that is not the archive\'s', (w) => edit(join(w.addon, 'connector.js'), (t) => `${t}\n// later\n`), 'connector.js in the folder is not the connector.js in the archive.');
   caught('an archive that is not the one release.json pins', (w) => {
-    const files = unpackTgz(readFileSync(join(w.addon, 'sample-1.0.0.tgz'))).files.map((f) => (f.name === 'connector.js' ? { name: f.name, data: Buffer.concat([f.data, Buffer.from('\n// later\n')]) } : f));
-    writeFileSync(join(w.addon, 'sample-1.0.0.tgz'), packTgz(files, 'sample'));
-  }, 'sample-1.0.0.tgz does not have the sha256 release.json gives.');
+    const files = unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz'))).files.map((f) => (f.name === 'connector.js' ? { name: f.name, data: Buffer.concat([f.data, Buffer.from('\n// later\n')]) } : f));
+    writeFileSync(join(w.addon, 'notes-1.0.0.tgz'), packTgz(files, 'notes'));
+  }, 'notes-1.0.0.tgz does not have the sha256 release.json gives.');
   caught('a file beside the release', (w) => writeFileSync(join(w.addon, 'extra.js'), '1\n'), 'extra.js is in the folder and is not part of the release.');
   caught('a file missing from the folder', (w) => rmSync(join(w.addon, 'view.html')), 'view.html is in the archive and not in the folder.');
   caught('release.json changed by hand', (w) => edit(join(w.addon, 'release.json'), (t) => t.replace('">=0.20.0"', '">=0.19.0"')), 'release.json is not what tools/pack.mjs writes for this archive.');
-  caught('no archive', (w) => rmSync(join(w.addon, 'sample-1.0.0.tgz')), 'the archive release.json names, "sample-1.0.0.tgz", is not there.');
-  caught('the index changed by hand', (w) => edit(join(w.root, 'index.json'), (t) => t.replace('"name": "Sample"', '"name": "Jira"')), 'index.json is not what the archives and featured.json say.');
+  caught('no archive', (w) => rmSync(join(w.addon, 'notes-1.0.0.tgz')), 'the archive release.json names, "notes-1.0.0.tgz", is not there.');
+  caught('a size in release.json that is not the archive\'s', (w) => edit(join(w.addon, 'release.json'), (t) => t.replace(/"size": \d+/, '"size": 12')), 'bytes and release.json says 12.');
+  caught('a file beside the add-ons\' folders', (w) => writeFileSync(join(w.root, 'add-ons', 'run.sh'), 'x\n'), "add-ons/run.sh is not an add-on's folder.");
+  caught('a hidden folder beside them', (w) => { mkdirSync(join(w.root, 'add-ons', '.x')); writeFileSync(join(w.root, 'add-ons', '.x', 'a.js'), 'x\n'); }, "add-ons/.x is not an add-on's folder.");
+  // Links. Everything here reads through one, and an app is given its text.
+  for (const [name, path] of [['index.json', 'index.json'], ['featured.json', 'featured.json'], ...['README.md', 'connector.js', 'addon.json', 'release.json', 'notes-1.0.0.tgz'].map((f) => [`a listed ${f}`, `add-ons/notes/${f}`]), ['the whole add-ons folder', 'add-ons']]) {
+    const w = fresh();
+    writeFileSync(join(w.root, 'featured.json'), '{ "featured": [] }\n');
+    run('pack.mjs', w.in, '--root', w.root);
+    const before = run('check.mjs', '--root', w.root, '--no-start').code;
+    const away = join(w.root, '..', 'away');
+    cpSync(join(w.root, path), away, { recursive: true });
+    rmSync(join(w.root, path), { recursive: true });
+    symlinkSync(away, join(w.root, path));
+    const r = run('check.mjs', '--root', w.root, '--no-start');
+    row(`${name} as a link to the same bytes is refused`, before === 0 && r.code === 1 && r.err.trim() === `${path} is a link. Every file in the list is the file itself.`, `${before} / ${r.code} ${r.err}${r.out}`);
+  }
+  {
+    const w = fresh();
+    const read = readFolder(w.in);
+    const big = Buffer.from(read.files.get('icon.svg').toString().replace('</svg>', `<!--${'x'.repeat(19 * 1024)}--></svg>`));
+    for (let i = 0; i < 54; i++) {
+      const m = { ...JSON.parse(read.files.get('addon.json')), id: `n${i}`, name: `N${i}` };
+      writeAddon(w.root, new Map([...read.files, ['icon.svg', big], ['addon.json', Buffer.from(JSON.stringify(m))]]));
+    }
+    run('build-index.mjs', '--root', w.root);
+    const r = run('check.mjs', '--root', w.root, '--no-start');
+    row('an index.json over 1 MB is refused, since the app takes none', r.code === 1 && r.err.trim() === 'index.json is larger than 1 MB, and the app takes no list larger than that.', `${r.code} ${r.err}${r.out}`);
+  }
+  caught('an archive with a file its manifest does not name', (w) => {
+    const files = unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz'))).files.map((f) => (f.name === 'view.html' ? { name: 'more.js', data: Buffer.from('1\n') } : f.name === 'addon.json' ? { name: f.name, data: Buffer.from(f.data.toString().replace(/,\s*"view": \{[^}]*\}/, '')) } : f));
+    writeFileSync(join(w.addon, 'notes-1.0.0.tgz'), packTgz(files, 'notes'));
+  }, 'more.js is with the add-on and its manifest does not name it.');
+  {
+    const w = fresh();
+    run('pack.mjs', w.in, '--root', w.root);
+    manifest(w.in, (m) => { m.id = 'other'; m.name = 'NOTES'; });
+    const p = run('pack.mjs', w.in, '--root', w.root);
+    row('pack refuses a name another add-on has, before it writes anything', p.code === 1 && p.err.trim() === 'add-ons/notes is already named "Notes", and one board can\'t hold two add-ons with one name.' && !existsSync(join(w.root, 'add-ons', 'other')), `${p.code} ${p.err}${p.out}`);
+    // Packed in a list of its own, then brought here, as two pull requests that never met would.
+    const apart = join(w.root, '..', 'apart');
+    run('pack.mjs', w.in, '--root', apart);
+    cpSync(join(apart, 'add-ons', 'other'), join(w.root, 'add-ons', 'other'), { recursive: true });
+    run('build-index.mjs', '--root', w.root);
+    const c = run('check.mjs', '--root', w.root);
+    row('and check refuses two that have one', c.code === 1 && c.err.trim() === 'add-ons/notes and add-ons/other are both named "NOTES".', `${c.code} ${c.err}${c.out}`);
+    const b = run('check.mjs', '--root', w.root, '--base');
+    row('check says how it is used when --base has no value', b.code === 2 && b.err.startsWith('Usage: node tools/check.mjs'), `${b.code} ${b.err}`);
+  }
+  {
+    // Its connector would fail to start: --no-start does not find out, and says all the rest.
+    const w = fresh();
+    run('pack.mjs', w.in, '--root', w.root);
+    const broken = Buffer.from('process.exit(3);\n');
+    const archive = packTgz(unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz'))).files.map((f) => (f.name === 'connector.js' ? { name: f.name, data: broken } : f)), 'notes');
+    const sum = (data) => createHash('sha256').update(data).digest('hex');
+    writeFileSync(join(w.addon, 'notes-1.0.0.tgz'), archive);
+    writeFileSync(join(w.addon, 'connector.js'), broken);
+    edit(join(w.addon, 'release.json'), (t) => { const r = JSON.parse(t); r.size = archive.length; r.sha256 = sum(archive); r.files['connector.js'] = sum(broken); return `${JSON.stringify(r, null, 2)}\n`; });
+    run('build-index.mjs', '--root', w.root);
+    const still = run('check.mjs', '--root', w.root, '--no-start');
+    const started = run('check.mjs', '--root', w.root);
+    row('check --no-start starts no connector, and check does', still.code === 0 && started.code === 1 && started.err.includes('connector.js ended with code 3'), `${still.code} ${still.err} / ${started.code} ${started.err}`);
+    writeFileSync(join(w.root, 'add-ons', 'run.sh'), 'x\n');
+    const stray = run('check.mjs', '--root', w.root, '--no-start');
+    row('and --no-start still judges the files', stray.code === 1 && stray.err.includes("add-ons/run.sh is not an add-on's folder."), `${stray.code} ${stray.err}`);
+  }
+  caught('the index changed by hand', (w) => edit(join(w.root, 'index.json'), (t) => t.replace('"name": "Notes"', '"name": "Jira"')), 'index.json is not what the archives and featured.json say.');
   caught('an archive that unpacks to a folder under another name', (w) => {
-    const archive = packTgz(unpackTgz(readFileSync(join(w.addon, 'sample-1.0.0.tgz'))).files, 'other');
-    writeFileSync(join(w.addon, 'sample-1.0.0.tgz'), archive);
+    const archive = packTgz(unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz'))).files, 'other');
+    writeFileSync(join(w.addon, 'notes-1.0.0.tgz'), archive);
     edit(join(w.addon, 'release.json'), (t) => { const r = JSON.parse(t); r.size = archive.length; r.sha256 = createHash('sha256').update(archive).digest('hex'); return `${JSON.stringify(r, null, 2)}\n`; });
     run('build-index.mjs', '--root', w.root);
-  }, 'the archive unpacks to a folder named other, and its addon.json says id "sample".');
-  caught('a folder under another id', (w) => cpSync(w.addon, join(w.root, 'add-ons', 'other'), { recursive: true }), 'add-ons/other: the archive\'s addon.json says id "sample", and the folder is other.');
+  }, 'the archive unpacks to a folder named other, and its addon.json says id "notes".');
+  caught('a folder under another id', (w) => cpSync(w.addon, join(w.root, 'add-ons', 'other'), { recursive: true }), 'add-ons/other: the archive\'s addon.json says id "notes", and the folder is other.');
 
   // What a pull request may be (check --base), in a repository made here.
   {
@@ -263,6 +352,7 @@ try {
     const git = (...args) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: w.root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const commit = (words) => { git('add', '-A'); git('commit', '-q', '-m', words); };
     const based = () => run('check.mjs', '--root', w.root, '--base', 'main');
+    cpSync(resolve(tools, '..', '.gitattributes'), join(w.root, '.gitattributes'));
     git('init', '-q', '-b', 'main');
     mkdirSync(join(w.root, 'tools'));
     writeFileSync(join(w.root, 'tools', 'a.mjs'), '1\n');
@@ -270,7 +360,7 @@ try {
     commit('empty list');
     git('checkout', '-q', '-b', 'first');
     run('pack.mjs', w.in, '--root', w.root);
-    commit('sample 1.0.0');
+    commit('notes 1.0.0');
     const first = based();
     row('a pull request that adds one add-on passes, with nothing said against it', first.code === 0 && first.err === '', `${first.code} ${first.err}${first.out}`);
     writeFileSync(join(w.root, 'tools', 'a.mjs'), '2\n');
@@ -284,20 +374,30 @@ try {
     edit(join(w.in, 'README.md'), (t) => `${t}\nMore.\n`);
     rmSync(w.addon, { recursive: true });
     run('pack.mjs', w.in, '--root', w.root);
-    commit('sample 1.0.0 again');
+    commit('notes 1.0.0 again');
     const same = based();
-    row('the same version with other bytes is refused', same.code === 1 && same.err.includes('add-ons/sample: 1.0.0 is already listed with other files.'), `${same.code} ${same.err}${same.out}`);
+    row('the same version with other bytes is refused', same.code === 1 && same.err.includes('add-ons/notes: 1.0.0 is already listed with other files.'), `${same.code} ${same.err}${same.out}`);
     manifest(w.in, (m) => { m.version = '0.9.0'; });
     rmSync(w.addon, { recursive: true });
     run('pack.mjs', w.in, '--root', w.root);
-    commit('sample 0.9.0');
+    commit('notes 0.9.0');
     const older = based();
-    row('an older version is refused', older.code === 1 && older.err.includes('add-ons/sample: 1.0.0 is listed, and 0.9.0 is older.'), `${older.code} ${older.err}${older.out}`);
+    row('an older version is refused', older.code === 1 && older.err.includes('add-ons/notes: 1.0.0 is listed, and 0.9.0 is older.'), `${older.code} ${older.err}${older.out}`);
     manifest(w.in, (m) => { m.version = '1.0.1'; });
     run('pack.mjs', w.in, '--root', w.root);
-    commit('sample 1.0.1');
+    commit('notes 1.0.1');
     const later = based();
     row('a later version passes', later.code === 0, `${later.code} ${later.err}${later.out}`);
+    const kept = readFileSync(join(w.addon, 'release.json'));
+    const bad = ['{', 'null'].map((text) => {
+      writeFileSync(join(w.addon, 'release.json'), text);
+      writeFileSync(join(w.root, 'add-ons', 'run.sh'), 'x\n');
+      const r = based();
+      rmSync(join(w.root, 'add-ons', 'run.sh'));
+      return r;
+    });
+    writeFileSync(join(w.addon, 'release.json'), kept);
+    row('a release.json that cannot be read is said in words, with what else is wrong', bad.every((r) => r.code === 1 && r.err.trim().split('\n').length === 2 && r.err.includes("add-ons/run.sh is not an add-on's folder.") && r.err.includes('add-ons/notes: release.json is missing or is not JSON.')), bad.map((r) => r.err).join(' / '));
     manifest(w.in, (m) => { m.id = 'second'; m.name = 'Second'; });
     run('pack.mjs', w.in, '--root', w.root);
     commit('and a second add-on');
@@ -305,7 +405,7 @@ try {
     row('a pull request that leaves featured.json alone is told nothing of it', !two.err.includes('featured.json'), two.err);
     git('checkout', '-q', 'main');
     git('checkout', '-q', '-b', 'third');
-    writeFileSync(join(w.root, 'featured.json'), '{ "featured": ["sample"] }\n');
+    writeFileSync(join(w.root, 'featured.json'), '{ "featured": ["notes"] }\n');
     run('build-index.mjs', '--root', w.root);
     commit('and featured');
     const own = based();
@@ -318,7 +418,37 @@ try {
     commit('an add-on that features itself');
     const itself = based();
     row('one that brings an add-on and features it is refused', itself.code === 1 && itself.err.trim() === "This changes an add-on and also featured.json. A submission changes one add-on's folder and index.json.", `${itself.code} ${itself.err}${itself.out}`);
-    row('two add-ons in one pull request are refused', two.code === 1 && two.err.includes('This changes 2 add-ons (sample, second). One a pull request.'), `${two.code} ${two.err}${two.out}`);
+    git('checkout', '-q', 'main');
+    git('checkout', '-q', '-b', 'fourth');
+    rmSync(w.addon, { recursive: true });
+    run('build-index.mjs', '--root', w.root);
+    commit('without notes');
+    const gone = based();
+    row('one that only takes an add-on off the list is refused', gone.code === 1 && gone.err.trim() === "This takes add-ons/notes off the list. Only the list's owner does that.", `${gone.code} ${gone.err}${gone.out}`);
+    // A moved file is named by its new place alone, unless git is told otherwise.
+    git('checkout', '-q', 'main');
+    git('checkout', '-q', '-b', 'fifth');
+    cpSync(template, join(w.root, 'template'), { recursive: true });
+    commit('a template');
+    git('branch', '-q', 'with-template');
+    const moved = join(w.root, '..', 'moved');
+    cpSync(join(w.root, 'template'), moved, { recursive: true });
+    rmSync(join(w.root, 'template'), { recursive: true });
+    manifest(moved, (m) => { m.id = 'moved'; m.name = 'Moved'; m.description = 'Moved.'; m.author = { name: 'Test Author' }; });
+    writeFileSync(join(moved, 'README.md'), '# Moved\n');
+    edit(join(moved, 'LICENSE'), (t) => t.replace('Your name', 'Test Author'));
+    run('pack.mjs', moved, '--root', w.root);
+    commit('the template moved into the list');
+    const taken = run('check.mjs', '--root', w.root, '--base', 'with-template');
+    git('checkout', '-q', 'with-template');
+    git('checkout', '-q', '-b', 'sixth');
+    rmSync(join(w.root, 'template', 'README.md'));
+    symlinkSync('../index.json', join(w.root, 'template', 'README.md'));
+    commit('a page as a link');
+    const page = run('check.mjs', '--root', w.root, '--base', 'with-template');
+    row('a link anywhere else is refused in a pull request that brings it', page.code === 1 && page.err.trim() === 'template/README.md is a link. Every file in the list is the file itself.', `${page.code} ${page.err}${page.out}`);
+    row('one that moved the template and did not copy it is refused', taken.code === 1 && taken.err.includes('This changes an add-on and also template/LICENSE, '), `${taken.code} ${taken.err}${taken.out}`);
+    row('two add-ons in one pull request are refused', two.code === 1 && two.err.includes('This changes 2 add-ons (notes, second). One a pull request.'), `${two.code} ${two.err}${two.out}`);
   }
 
   // Archives the reader refuses whole.
@@ -337,7 +467,7 @@ try {
     writeFileSync(join(made, 'in', 'two', 'a.js'), '1\n');
     writeFileSync(join(made, 'in', 'b.js'), '1\n');
     symlinkSync('/etc/hosts', join(made, 'in', 'link.js'));
-    const tar = (out, ...names) => { execFileSync('tar', ['--format', 'ustar', '-czf', out, '-C', join(made, 'in'), ...names], { windowsHide: true, env: { ...process.env, COPYFILE_DISABLE: '1' } }); return readFileSync(out); };
+    const tar = (out, ...names) => { execFileSync(TAR, ['--format', 'ustar', '-czf', out, '-C', join(made, 'in'), ...names], { windowsHide: true, env: { ...process.env, COPYFILE_DISABLE: '1' } }); return readFileSync(out); };
     unpack('an archive with a folder in it', tar(join(made, 'd.tgz'), 'sub'), 'is not a plain file');
     unpack('an archive with a link in it', tar(join(made, 'l.tgz'), 'link.js'), 'is not a plain file');
     unpack('an archive with a file two folders down', tar(join(made, 'p.tgz'), 'sub/deep/a.js'), 'is not a name a file in an add-on can have');
@@ -352,6 +482,10 @@ try {
     resum(climbing);
     unpack('a name that climbs out of the folder', gzipSync(climbing), 'is not a name a file in an add-on can have');
     const twice = gunzip(good);
+    const bad = Buffer.from(gunzip(good));
+    bad.write('b', 0, 'latin1');
+    unpack('a header that was changed after it was written', gzipSync(bad), 'The archive has a damaged entry.');
+    unpack('something after the last file', gzipSync(Buffer.concat([gunzip(good), Buffer.from('more')])), 'The archive has something after its last file.');
     unpack('one name twice', gzipSync(Buffer.concat([twice.subarray(0, 1024), twice])), 'holds a.js twice');
     unpack('more than 9 MB unpacked', packTgzLoose(10), 'unpacks to more than 9 MB');
     unpack('more than six files', packTgz(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => ({ name: `${x}.js`, data: Buffer.from('1\n') })), 'a'), 'holds more than 6 files');
@@ -383,22 +517,21 @@ try {
     r = call('whoami');
     row('call does not start a connector whose required setting is empty', r.code === 2 && r.err.includes('The setting "key" is required') && r.out === '', saw(r));
     r = call('nope', '--set', 'key=k');
-    row('call refuses a tool the manifest does not name, and lists the ones it does', r.code === 2 && r.err.trim() === 'Sample has no tool "nope". Its tools: echo, whoami, page_title, check.', saw(r));
+    row('call refuses a tool the manifest does not name, and lists the ones it does', r.code === 2 && r.err.trim() === 'Notes has no tool "nope". Its tools: echo, whoami, page_title, check.', saw(r));
     r = call('echo', '--set', 'key=k', '--set', 'colour=red');
-    row('call refuses a setting the manifest does not have', r.code === 2 && r.err.trim() === 'Sample has no setting "colour". Its settings: greeting, key.', saw(r));
+    row('call refuses a setting the manifest does not have', r.code === 2 && r.err.trim() === 'Notes has no setting "colour". Its settings: greeting, key.', saw(r));
     r = call('echo', '{"text"', '--set', 'key=k');
     row('call refuses arguments that are not a JSON object', r.code === 2 && r.err.includes('The arguments must be a JSON object'), saw(r));
     const far = fresh();
     manifest(far.in, (m) => { m.sites = ['example.com']; m.server = { type: 'remote', url: 'https://mcp.example.com/mcp', tools: ['findIssue'] }; delete m.user_config; });
     r = run('call.mjs', far.in, 'findIssue');
-    row('call says it cannot sign in, for an add-on whose service hosts its tools', r.code === 2 && r.err.trim() === "Sample's tools are at mcp.example.com, and this tool cannot sign in to it. Add the folder in Orchestratinator to try one.", saw(r));
+    row('call says it cannot sign in, for an add-on whose service hosts its tools', r.code === 2 && r.err.trim() === "Notes's tools are at mcp.example.com, and this tool cannot sign in to it. Add the folder in Orchestratinator to try one.", saw(r));
     r = run('call.mjs', w.in);
     row('call with no tool says how it is used', r.code === 2 && r.err.startsWith('Usage: node tools/call.mjs <folder> <tool>'), saw(r));
 
     const say = (dir, body) => edit(join(dir, 'connector.js'), (t) => t.replace("if (name === 'whoami') return", `if (name === 'whoami') { ${body} }\n  if (name === 'never') return`));
     const env = fresh();
-    // Windows needs SystemRoot to start anything, and macOS adds a name of its own (__CF_...) to every program.
-    say(env.in, "return result(Object.keys(process.env).filter((k) => k !== 'SystemRoot' && !k.startsWith('__CF')).sort().join(','));");
+    say(env.in, `return result(${GIVEN});`);
     r = run('call.mjs', env.in, 'whoami', '--set', 'key=k');
     row('a connector called this way has only the environment its manifest names', r.code === 0 && r.out === 'SAMPLE_GREETING,SAMPLE_KEY\n', saw(r));
     const writes = fresh();
@@ -410,9 +543,45 @@ try {
     r = run('call.mjs', slow.in, 'whoami', '--set', 'key=k', '--wait', '1');
     row('a tool that does not answer in time ends the call with 1 and says so', r.code === 1 && r.err.trim() === 'connector.js did not answer whoami within 1 seconds.' && r.out === '', saw(r));
     const loud = fresh();
-    say(loud.in, "process.stderr.write('sample: something to read\\n'); return result('ok');");
+    say(loud.in, "process.stderr.write('notes: something to read\\n'); return result('ok');");
     r = run('call.mjs', loud.in, 'whoami', '--set', 'key=k');
-    row('what the connector writes to stderr is shown, apart from the result', r.code === 0 && r.out === 'ok\n' && r.err === 'connector.js wrote to stderr:\nsample: something to read\n', saw(r));
+    row('what the connector writes to stderr is shown, apart from the result', r.code === 0 && r.out === 'ok\n' && r.err === 'connector.js wrote to stderr:\nnotes: something to read\n', saw(r));
+
+    const long = fresh();
+    say(long.in, "return result('x'.repeat(300000));");
+    r = run('call.mjs', long.in, 'whoami', '--set', 'key=k');
+    row('a long result comes whole through a pipe', r.code === 0 && r.out.length === 300001, `${r.code} ${r.out.length} ${r.err}`);
+    const apart = fresh();
+    say(apart.in, "return result('one\\u2028two');");
+    r = run('call.mjs', apart.in, 'whoami', '--set', 'key=k');
+    row('a line separator inside a result does not end the line it is in', r.code === 0 && r.out === 'one\u2028two\n', saw(r));
+    const endless = fresh();
+    say(endless.in, "const b = Buffer.alloc(1 << 20, 97); const more = () => { while (process.stdout.write(b)); process.stdout.once('drain', more); }; more(); return new Promise(() => {});");
+    r = run('call.mjs', endless.in, 'whoami', '--set', 'key=k');
+    row('a tool that never ends its line ends the call with 1 and says so', r.code === 1 && r.err.trim() === 'connector.js wrote a line longer than 16 MB, or never ended one.', saw(r));
+    const none = fresh();
+    say(none.in, 'return { content: [] };');
+    r = run('call.mjs', none.in, 'whoami', '--set', 'key=k');
+    row('a result with no content is a fault', r.code === 1 && r.err.includes('The tool answered with no content.'), saw(r));
+    r = call('echo', '{"text":"x"}', '--set', `key=${'k'.repeat(501)}`);
+    row('call refuses a setting longer than the app takes', r.code === 2 && r.err.includes('is longer than 500 characters'), saw(r));
+    const kinds = fresh();
+    manifest(kinds.in, (m) => {
+      Object.assign(m.user_config, { most: { type: 'number', title: 'Most' }, all: { type: 'boolean', title: 'All' }, where: { type: 'string', title: 'Where', options: ['here', 'there'] } });
+      Object.assign(m.server.mcp_config.env, { MOST: '${user_config.most}', ALL: '${user_config.all}' });
+    });
+    say(kinds.in, 'return result(`${process.env.MOST} ${process.env.ALL}`);');
+    const kind = (...more) => run('call.mjs', kinds.in, 'whoami', '--set', 'key=k', ...more);
+    r = kind('--set', 'most=1e3', '--set', 'all=true');
+    row('a number and a yes or no reach the connector as the app writes them', r.code === 0 && r.out === '1000 true\n', saw(r));
+    const wrong = [kind('--set', 'most=ten'), kind('--set', 'all=yes'), kind('--set', 'where=nowhere')];
+    row('and one of the wrong kind is refused', wrong.map((x) => x.err.trim()).join('|') === 'The setting "most" is a number.|The setting "all" is true or false.|The setting "where" is one of: here, there.', wrong.map(saw).join());
+
+    // The template's own two checks: every add-on starts as a copy of them.
+    r = call('echo', '{"text":"x","txt":"y"}', '--set', 'key=k');
+    row('the template refuses an argument its tool does not have', r.code === 1 && r.out === 'echo has no argument "txt". It takes text.\n', saw(r));
+    const climbs = ['..', '.', '', 7].map((page) => call('page_title', JSON.stringify({ page }), '--set', 'key=k'));
+    row('and a page that would climb to another address', climbs.every((x) => x.code === 1 && x.out === 'page is the name of one page, such as about.\n'), climbs.map(saw).join());
 
     const near = fresh();
     say(near.in, "return fetch('http://localhost:8123/').then(() => result('reached'), (err) => result(String(err.cause?.code)));");
@@ -425,11 +594,259 @@ try {
     const standIn = createServer((req, res) => { asked.push(`${req.method} ${req.url}`); res.end('<html><head><title>A stand-in</title></head></html>'); });
     await new Promise((listening) => { standIn.listen(0, '127.0.0.1', listening); });
     const live = await runLive('call.mjs', w.in, 'page_title', '--set', 'key=k', '--stand-in', String(standIn.address().port));
+    const paged = await runLive('call.mjs', w.in, 'page_title', '{"page":"../a b?c"}', '--set', 'key=k', '--stand-in', String(standIn.address().port));
     await new Promise((closed) => { standIn.close(closed); });
+    row('the template sends a page\'s name as one part of the address', paged.code === 0 && asked.pop() === 'GET /https/example.com/..%2Fa%20b%3Fc', `${saw(paged)} asked: ${asked.join()}`);
     row('--stand-in sends the connector\'s request to this computer, under the host it was meant for', live.code === 0 && live.out === 'A stand-in\n' && asked.join() === 'GET /https/example.com/', `${saw(live)} asked: ${asked.join()}`);
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
+}
+
+/** One row for each rule: a finished copy with `change` made to it has this fault. The connector is not started. */
+async function faulty(kind, table) {
+  for (const [name, change, words] of table) {
+    const w = fresh();
+    change(w.in);
+    let faults = [];
+    try { faults = await faultsOf(readFolder(w.in).files, { start: false }); } catch (e) { faults = [`it threw: ${e.message}`]; }
+    row(`${kind}: ${name}`, faults.some((f) => f.includes(words)), faults.join(' | ') || 'no fault');
+  }
+}
+
+/** What a manifest may not say, each rule broken once. These are the app's rules too: it reads this same file. */
+async function manifestRows() {
+  const m = (name, change, words) => [name, (d) => manifest(d, change), words];
+  const key = (name, change, words) => m(name, (x) => change(x.user_config.key), words);
+  const long = (n) => 'x'.repeat(n);
+  await faulty('manifest', [
+    ['not an object', (d) => writeFileSync(join(d, 'addon.json'), '[]'), 'addon.json is not a JSON object.'],
+    ['not JSON', (d) => writeFileSync(join(d, 'addon.json'), '{'), 'addon.json is not JSON.'],
+    ['a byte order mark', (d) => edit(join(d, 'addon.json'), (t) => `\ufeff${t}`), 'addon.json starts with a byte order mark'],
+    m('another manifest_version', (x) => { x.manifest_version = 2; }, 'manifest_version is not 1.'),
+    m('no id', (x) => { delete x.id; }, 'id is missing.'),
+    m('the app\'s own id', (x) => { x.id = 'orchestratinator'; }, 'id cannot be "orchestratinator".'),
+    m('no name', (x) => { delete x.name; }, 'name is missing.'),
+    m('a name that is not text', (x) => { x.name = 7; }, 'name is not text.'),
+    m('an empty name', (x) => { x.name = ' '; }, 'name is empty.'),
+    m('a name with a line break', (x) => { x.name = 'No\ntes'; }, 'name has a line break or a control character in it.'),
+    m('a name with a character nobody can see', (x) => { x.name = 'Ji\u200bra'; }, "name has a character in it that can't be seen (U+200B)."),
+    m('a joiner in a name with nothing to join', (x) => { x.name = 'Ji\u200cra'; }, "name has a character in it that can't be seen (U+200C)."),
+    m('a name that turns the text round', (x) => { x.name = 'Notes\u202e'; }, "name has a character in it that can't be seen (U+202E)."),
+    m('a hidden character in a setting', (x) => { x.user_config.key.title = 'K\u{e0041}ey'; }, "user_config.key.title has a character in it that can't be seen (U+E0041)."),
+    m('a version of two numbers', (x) => { x.version = '1.0'; }, 'version is not three numbers'),
+    m('a long description', (x) => { x.description = long(161); }, 'description is longer than 160 characters.'),
+    m('the template\'s description', (x) => { x.description = 'A small add-on to copy: one connector.'; }, "description is still the template's."),
+    m('no author', (x) => { delete x.author; }, 'author is missing.'),
+    m('an author with no name', (x) => { x.author = {}; }, 'author.name is missing.'),
+    m('an author at an http address', (x) => { x.author.url = 'http://example.com'; }, 'author.url is not an https address.'),
+    m('an address that is not text', (x) => { x.author.url = 7; }, 'author.url is not an address.'),
+    m('a long address', (x) => { x.author.url = `https://example.com/${long(300)}`; }, 'author.url is longer than 300 characters.'),
+    m('no license', (x) => { delete x.license; }, 'license is missing.'),
+    m('an empty license', (x) => { x.license = ''; }, 'license is empty.'),
+    m('a license whose text is not in LICENSE', (x) => { x.license = 'GPL-3.0-only'; }, "license is GPL-3.0-only, and LICENSE does not hold that license's text."),
+    m('MIT over the text of MIT-0', (x) => { x.license = 'MIT'; }, "license is MIT, and LICENSE does not hold that license's text."),
+    m('an icon under another name', (x) => { x.icon = 'mark.svg'; }, 'icon is not "icon.svg".'),
+    m('a version of the app written another way', (x) => { x.compatibility.orchestratinator = '0.20'; }, 'compatibility.orchestratinator is not written as ">=0.20.0".'),
+    m('sites that are not a list', (x) => { x.sites = 'example.com'; }, 'sites is not a list.'),
+    m('five sites', (x) => { x.sites = ['a.com', 'b.com', 'c.com', 'd.com', 'e.com']; }, 'sites has more than 4 entries.'),
+    ...['com', '127.0.0.1', 'https://example.com', 'example.com:443', 'example.com/a', '*.example.com', '', 7].map((site) => m(`the site ${JSON.stringify(site)}`, (x) => { x.sites = [site]; }, 'is not a full host name such as "atlassian.net".')),
+    m('settings that are not an object', (x) => { x.user_config = []; }, 'user_config is not an object.'),
+    m('nine settings', (x) => { for (let i = 0; i < 9; i++) x.user_config[`k${i}`] = { type: 'string', title: 'K' }; }, 'user_config has more than 8 settings.'),
+    m('a setting\'s key with a space', (x) => { x.user_config['a b'] = { type: 'string', title: 'K' }; }, 'is not letters, digits, underscores and hyphens, 64 at most.'),
+    m('a setting\'s key in digits', (x) => { x.user_config['2'] = { type: 'string', title: 'K' }; }, 'is digits alone'),
+    m('a setting\'s key that starts with an underscore', (x) => { x.user_config._k = { type: 'string', title: 'K' }; }, 'starts with an underscore.'),
+    ['a setting named __proto__', (d) => edit(join(d, 'addon.json'), (t) => t.replace('"user_config": {', '"user_config": { "__proto__": { "type": "string", "title": "K" },')), 'A user_config key cannot be "__proto__".'],
+    m('a setting that is not an object', (x) => { x.user_config.key = 'text'; }, 'user_config.key is not an object.'),
+    key('a setting of another type', (k) => { k.type = 'list'; }, 'user_config.key.type is not "string", "number" or "boolean".'),
+    key('a setting with no title', (k) => { delete k.title; }, 'user_config.key.title is missing.'),
+    key('a long description of one', (k) => { k.description = long(121); }, 'user_config.key.description is longer than 120 characters.'),
+    key('required that is not true or false', (k) => { k.required = 'yes'; }, 'user_config.key.required is not true or false.'),
+    key('a key with a default', (k) => { k.default = 'abc'; }, 'user_config.key is sensitive, so it cannot have a default.'),
+    key('help at an http address', (k) => { k.help_url = 'http://example.com'; }, 'user_config.key.help_url is not an https address.'),
+    key('a long label for it', (k) => { k.help_label = long(31); }, 'user_config.key.help_label is longer than 30 characters.'),
+    m('choices for a number', (x) => { x.user_config.greeting = { type: 'number', title: 'G', options: ['1'] }; }, 'options is on a setting that is not a "string".'),
+    m('no choices', (x) => { x.user_config.greeting.options = []; }, 'options is not a list of choices.'),
+    m('thirteen choices', (x) => { x.user_config.greeting.options = Array.from({ length: 13 }, (_, i) => `c${i}`); }, 'options has more than 12 choices.'),
+    m('an empty choice', (x) => { x.user_config.greeting.options = ['Hello', '']; }, 'A choice in user_config.greeting.options is empty.'),
+    m('a choice twice', (x) => { x.user_config.greeting.options = ['Hello', 'Hello']; }, 'user_config.greeting.options has "Hello" twice.'),
+    m('a default that is not a choice', (x) => { x.user_config.greeting.options = ['Hi']; }, 'user_config.greeting.default is not one of its choices.'),
+    m('a default that is not text', (x) => { x.user_config.greeting.default = 7; }, 'user_config.greeting.default is not text.'),
+    m('a long default', (x) => { x.user_config.greeting.default = long(501); }, 'user_config.greeting.default is longer than 500 characters.'),
+    m('a default that is not a number', (x) => { x.user_config.greeting = { type: 'number', title: 'G', default: '7' }; }, 'user_config.greeting.default is not a number.'),
+    m('a default that is not true or false', (x) => { x.user_config.greeting = { type: 'boolean', title: 'G', default: 1 }; }, 'user_config.greeting.default is not true or false.'),
+    m('a server that is not an object', (x) => { x.server = 'connector.js'; }, 'server is not an object.'),
+    m('a server of another type', (x) => { x.server.type = 'python'; }, 'server.type is not "node" or "remote".'),
+    m('no connector named', (x) => { delete x.server.entry_point; }, 'server.entry_point is missing.'),
+    ...['../connector.js', 'a/connector.js', 'a..js', '.connector.js', `${long(62)}.js`].map((name) => m(`a connector named ${name.slice(0, 20)}`, (x) => { x.server.entry_point = name; }, "server.entry_point is not the name of a file in the add-on's own folder.")),
+    m('a connector that is not JavaScript', (x) => { x.server.entry_point = 'connector.sh'; }, 'server.entry_point does not end in .js, .cjs or .mjs.'),
+    m('mcp_config that is not an object', (x) => { x.server.mcp_config = []; }, 'server.mcp_config is not an object.'),
+    m('an environment that is not an object', (x) => { x.server.mcp_config.env = []; }, 'server.mcp_config.env is not an object.'),
+    m('seventeen variables', (x) => { for (let i = 0; i < 17; i++) x.server.mcp_config.env[`V${i}`] = 'x'; }, 'server.mcp_config.env has more than 16 variables.'),
+    m('a variable with a hyphen', (x) => { x.server.mcp_config.env['A-B'] = 'x'; }, 'is not a name an environment variable can have.'),
+    ...['NODE_OPTIONS', 'node_options', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'ELECTRON_RUN_AS_NODE', 'OPENSSL_CONF', 'SSL_CERT_FILE'].map((n) => m(`the variable ${n}`, (x) => { x.server.mcp_config.env[n] = 'x'; }, `server.mcp_config.env cannot set ${n}, which changes how the connector itself is run.`)),
+    m('a variable that is not text', (x) => { x.server.mcp_config.env.A = 7; }, 'server.mcp_config.env.A is not text.'),
+    m('a long variable', (x) => { x.server.mcp_config.env.A = long(501); }, 'server.mcp_config.env.A is longer than 500 characters.'),
+    m('a variable from a setting that is not there', (x) => { x.server.mcp_config.env.A = '${user_config.nope}'; }, 'names a setting, "nope", that user_config does not have.'),
+    m('no tools', (x) => { x.server.tools = []; }, "server.tools is not a list of the connector's tool names."),
+    m('41 tools', (x) => { x.server.tools = Array.from({ length: 41 }, (_, i) => `t${i}`); }, 'server.tools has more than 40 tools.'),
+    m('a tool in upper case', (x) => { x.server.tools = ['Echo']; }, 'is not lower case letters, digits and underscores, 40 at most.'),
+    m('a tool twice', (x) => { x.server.tools.push('echo'); }, 'server.tools has "echo" twice.'),
+    m('everyday that is not a list', (x) => { x.server.everyday = 'echo'; }, 'server.everyday is not a list of tool names.'),
+    m('an everyday tool that is not one of its tools', (x) => { x.server.everyday = ['nope']; }, '"nope", is not one of server.tools.'),
+    m('an everyday tool twice', (x) => { x.server.everyday = ['echo', { tool: 'echo', unless: ['text'] }]; }, 'server.everyday has "echo" twice.'),
+    m('an everyday tool with another field', (x) => { x.server.everyday = [{ tool: 'echo', when: ['text'] }]; }, 'has a field other than tool and unless.'),
+    m('an empty unless', (x) => { x.server.everyday = [{ tool: 'echo', unless: [] }]; }, 'unless is not a list of 1 to 8 argument names.'),
+    m('a check tool that is not one of its tools', (x) => { x.server.check_tool = 'nope'; }, 'server.check_tool is not one of server.tools.'),
+    m('a view that is not an object', (x) => { x.view = 'view.html'; }, 'view is not an object.'),
+    m('a view that is not HTML', (x) => { x.view.entry_point = 'view.js'; }, 'view.entry_point does not end in .html.'),
+    m('a view with no scope', (x) => { delete x.view.scope; }, 'view.scope is not "board" or "floor".'),
+    m('neither a server nor a view', (x) => { delete x.server; delete x.view; }, 'The add-on has neither a server nor a view.'),
+    m('a field of a setting that is not one', (x) => { x.user_config.key.pattern = '.*'; }, 'user_config.key.pattern is not a field of manifest_version 1.'),
+  ]);
+  // What a manifest comes to: the environment, the setting it still needs, and what people are told.
+  const raw = JSON.parse(readFileSync(join(template, 'addon.json'), 'utf8'));
+  const good = validateManifest(raw).manifest;
+  row('manifest: a variable is a setting\'s value, else its default, and an empty one is not set', JSON.stringify([envOf(good, { key: 'k' }), envOf(good, {})]) === '[{"SAMPLE_GREETING":"Hello","SAMPLE_KEY":"k"},{"SAMPLE_GREETING":"Hello"}]', JSON.stringify(envOf(good, {})));
+  row('manifest: the required setting with no value is the one it needs', needsOf(good, []) === 'key' && needsOf(good, ['key']) === null, needsOf(good, []));
+  const says = (change, listed) => { const x = structuredClone(raw); change(x); return JSON.stringify(saysOf(validateManifest(x).manifest, { listed })); };
+  const some = says((x) => { x.server.everyday = ['whoami']; }, true);
+  row('manifest: people are told of the program, the tools that do not ask, the site and the window', some === '[{"kind":"program"},{"kind":"tools","everyday":["whoami"],"all":false},{"kind":"site","host":"example.com"},{"kind":"window"}]', some);
+  const off = says((x) => { x.server.everyday = ['whoami']; delete x.sites; }, false);
+  row('manifest: and from a zip or a folder, that every tool asks, and that no site is named', off === '[{"kind":"program"},{"kind":"tools"},{"kind":"site","host":null},{"kind":"window"}]', off);
+}
+
+/** An add-on people sign in to: no connector, and a service's own tools. */
+function signIn(dir) {
+  manifest(dir, (m) => {
+    m.server = { type: 'remote', url: 'https://mcp.example.com/v1/mcp?tools=all', scopes: ['read:notes', 'write:notes'], tools: ['findNotes', 'add-note'], everyday: ['findNotes', { tool: 'add-note', unless: ['noteId'] }] };
+    delete m.user_config;
+    delete m.view;
+  });
+  rmSync(join(dir, 'connector.js'));
+  rmSync(join(dir, 'view.html'));
+}
+
+async function signInRows() {
+  const w = fresh();
+  signIn(w.in);
+  const v = run('validate.mjs', w.in);
+  row('sign-in: an add-on with no connector passes validate, and nothing is said to have started', v.code === 0 && v.out === 'Notes 1.0.0 (notes): 2 tools. Nothing wrong.\nRuns without asking: findNotes, add-note (asks with noteId).\n', `${v.code} ${v.err}${v.out}`);
+  const p = run('pack.mjs', w.in, '--root', w.root);
+  const c = run('check.mjs', '--root', w.root);
+  row('sign-in: pack writes it, with four files in its archive, and check passes it', p.code === 0 && c.code === 0 && unpackTgz(readFileSync(join(w.addon, 'notes-1.0.0.tgz'))).files.map((f) => f.name).join() === 'LICENSE,README.md,addon.json,icon.svg', `${p.code} ${p.err} / ${c.code} ${c.err}${c.out}`);
+  const said = saysOf(validateManifest(JSON.parse(readFileSync(join(w.in, 'addon.json'), 'utf8'))).manifest, { listed: true });
+  row('sign-in: people are told of no program, and that its site is sure', JSON.stringify(said) === '[{"kind":"tools","everyday":["findNotes","add-note unless noteId"],"all":false},{"kind":"site","host":"example.com","sure":true}]', JSON.stringify(said));
+
+  const m = (name, change, words) => [name, (d) => { signIn(d); manifest(d, change); }, words];
+  await faulty('sign-in', [
+    m('no address', (x) => { delete x.server.url; }, 'server.url is missing.'),
+    m('an http address', (x) => { x.server.url = 'http://mcp.example.com/mcp'; }, 'server.url is not an https address.'),
+    m('this computer', (x) => { x.server.url = 'http://127.0.0.1:8123/mcp'; }, 'server.url is not an https address.'),
+    m('an address with a user in it', (x) => { x.server.url = 'https://a:b@mcp.example.com/mcp'; }, 'server.url is not an https address.'),
+    m('an address with a fragment', (x) => { x.server.url = 'https://mcp.example.com/mcp#'; }, 'server.url has a fragment in it.'),
+    m('an address outside its sites', (x) => { x.server.url = 'https://mcp.example.org/mcp'; }, 'server.url is at mcp.example.org, which sites does not name.'),
+    m('an address that only ends like one of them', (x) => { x.server.url = 'https://notexample.com/mcp'; }, 'server.url is at notexample.com, which sites does not name.'),
+    m('no sites', (x) => { delete x.sites; }, 'sites is missing, and an add-on with a "remote" server has to name every site it goes to.'),
+    ...['entry_point', 'mcp_config', 'check_tool'].map((k) => m(`${k} beside it`, (x) => { x.server[k] = 'findNotes'; }, `server.${k} does not go with a "remote" server.`)),
+    m('settings and no view', (x) => { x.user_config = { k: { type: 'string', title: 'K' } }; }, 'user_config goes with a "remote" server only when the add-on has a view.'),
+    m('no scopes in the list', (x) => { x.server.scopes = []; }, 'server.scopes is not a list of scopes.'),
+    m('25 scopes', (x) => { x.server.scopes = Array.from({ length: 25 }, (_, i) => `s${i}`); }, 'server.scopes has more than 24 scopes.'),
+    m('a scope with a space', (x) => { x.server.scopes = ['read write']; }, 'is not printable characters with no space, quote or backslash, 100 at most.'),
+    m('a scope twice', (x) => { x.server.scopes = ['a', 'a']; }, 'server.scopes has "a" twice.'),
+    m('no tools', (x) => { x.server.tools = []; }, "server.tools is not a list of the service's tool names."),
+    m('a tool with a space', (x) => { x.server.tools = ['find notes']; }, 'is not letters, digits, underscores and hyphens, 40 at most.'),
+    m('a field that is not one of its fields', (x) => { x.server.headers = {}; }, 'server.headers is not a field of manifest_version 1.'),
+  ]);
+}
+
+/** What the files themselves may not be. */
+async function fileRows() {
+  const icon = (name, change, words) => [name, (d) => edit(join(d, 'icon.svg'), change), words];
+  const inIcon = (more) => (t) => t.replace('</svg>', `${more}</svg>`);
+  const view = (name, more, words) => [name, (d) => edit(join(d, 'view.html'), (t) => t.replace('<script>', `${more}<script>`)), words];
+  await faulty('file', [
+    ['a README.md over 100 KB', (d) => writeFileSync(join(d, 'README.md'), 'x'.repeat(100 * 1024 + 1)), 'README.md is larger than 100 KB.'],
+    ['the template\'s README.md with its comment gone', (d) => writeFileSync(join(d, 'README.md'), readFileSync(join(template, 'README.md'), 'utf8').replace(/<!--[^]*?-->/g, '')), "README.md is still the template's"],
+    ['the template\'s first comment over another page', (d) => edit(join(d, 'README.md'), (t) => readFileSync(join(template, 'README.md'), 'utf8').split('-->')[0] + `-->\n${t}`), "README.md is still the template's"],
+    ['a connector a byte over 4 MB', (d) => edit(join(d, 'connector.js'), (t) => t + ' '.repeat(4 * 1024 * 1024 + 1 - Buffer.byteLength(t))), 'The connector, connector.js, is larger than 4 MB.'],
+    icon('an icon over 20 KB', inIcon(`<!--${'x'.repeat(20 * 1024)}-->`), 'The icon, icon.svg, is larger than 20 KB.'),
+    icon('an icon with no xmlns', (t) => t.replace(' xmlns="http://www.w3.org/2000/svg"', ''), 'icon.svg does not have xmlns="http://www.w3.org/2000/svg"'),
+    icon('an icon that is not closed', (t) => t.replace('</svg>', ''), 'icon.svg is not whole: <svg> is not closed.'),
+    icon('an icon with a tag closed out of order', inIcon('<g><path d="M0 0"></g></path>'), 'icon.svg is not whole: </g> closes a tag that is not open.'),
+    icon('an icon with an attribute not in quotes', inIcon('<path d=M0/>'), 'is not a tag.'),
+    icon('an icon with an attribute twice', inIcon('<path d="M0 0" d="M1 1"/>'), 'icon.svg is not whole: <path> has an attribute twice.'),
+    icon('an icon with a bare "&"', inIcon('<title>A & B</title>'), 'icon.svg is not whole: it has an "&"'),
+    icon('an icon with a prefix nobody declared', inIcon('<use xlink:href="#a"/>'), 'icon.svg is not whole: "xlink:href" has a prefix the file does not declare.'),
+    icon('an icon with a second element after it', (t) => `${t}<svg/>`, 'icon.svg is not whole: it has more than one element at the top.'),
+    icon('an icon with words after it', (t) => `${t}words`, 'icon.svg is not whole: there is text outside its <svg>.'),
+    icon('an icon that is something else', () => '<html></html>', 'icon.svg does not begin with <svg.'),
+    ...[['a foreignObject', '<foreignObject/>'], ['text', '<text>a</text>'], ['an image', '<image/>'], ['a link', '<a/>'], ['a style sheet', '<style></style>'], ['a document type', '<!DOCTYPE svg>'], ['an event attribute', '<g onload="1"/>'], ['an address', '<g fill="url(https://example.com/a)"/>']].map(([what, more]) => icon(`an icon with ${what}`, inIcon(more), `icon.svg has ${what} in it.`)),
+    view('a view with a <link>', '<link rel="stylesheet" href="a.css">', 'view.html has a <link> to another file.'),
+    view('a view with a <meta http-equiv>', '<meta http-equiv="refresh" content="1">', 'view.html has a <meta http-equiv>.'),
+    view('a view with an @import', '<style>@import "a.css";</style>', 'view.html has an @import.'),
+    view('a view with a style that loads by address', '<style>p { background: url(https://example.com/a.png) }</style>', 'view.html has something it loads or sends to by address.'),
+    view('a view that loads from a host with no "https:"', '<img src=//example.com/a.png>', 'view.html has something it loads or sends to by address.'),
+  ]);
+  const passes = async (name, change) => {
+    const w = fresh();
+    change(w.in);
+    const faults = await faultsOf(readFolder(w.in).files, { start: false });
+    row(`file: ${name} passes`, !faults.length, faults.join(' | '));
+  };
+  await passes('a comment in a connector that names a package', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\n// It needs no require('left-pad').\n/* nor\n * import('left-pad') */")));
+  await passes('a comment after "data =" in a view', (d) => edit(join(d, 'view.html'), (t) => t.replace('let calls = 0;', 'let calls = 0;\nconst data = // the rows on screen\n  [];')));
+  await passes('an emoji made of several, in a name', (d) => manifest(d, (m) => { m.name = 'Team \u{1f469}\u{1f3fd}\u200d\u{1f4bb} notes'; }));
+  await passes('a joiner in a Persian name', (d) => manifest(d, (m) => { m.name = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'; }));
+  await passes('a joiner in a Hindi name', (d) => manifest(d, (m) => { m.name = '\u0915\u094d\u200d\u0937'; }));
+  await passes('an icon with a comment, a prefix it declares, and "&amp;"', (d) => edit(join(d, 'icon.svg'), (t) => `<?xml version="1.0"?>\n${t.replace('<svg ', '<svg xmlns:x="http://www.w3.org/1999/xlink" ').replace('</svg>', "<!-- <b> & --><title>A &amp; B</title><g id='a'/><use x:href=\"#a\"/></svg>\n")}`));
+  {
+    const w = fresh();
+    edit(join(w.in, 'LICENSE'), (t) => t.replace('\nTHE SOFTWARE', '\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE'));
+    const over = async () => (await faultsOf(readFolder(w.in).files, { start: false })).join(' | ');
+    const asked = await over();
+    manifest(w.in, (m) => { m.license = 'MIT'; });
+    row('file: the text of MIT is not MIT-0, and is MIT', asked === "license is MIT-0, and LICENSE does not hold that license's text." && await over() === '', asked);
+  }
+  await passes('a license as a short notice', (d) => { manifest(d, (m) => { m.license = 'Apache-2.0'; }); writeFileSync(join(d, 'LICENSE'), 'Licensed under the Apache License,\nVersion 2.0.\n'); });
+
+  // What the connector says of itself, once it is started.
+  const connector = (from, to) => (d) => edit(join(d, 'connector.js'), (t) => { if (!t.includes(from)) throw new Error(`not in the connector: ${from}`); return t.replace(from, to); });
+  refused('a connector that uses eval', connector("'use strict';", "'use strict';\neval('1');"), 'connector.js ended with code 1 before it had answered. It said:');
+  refused('a connector that answers under another version', connector('{ name: id, version }', "{ name: id, version: '0.0.1' }"), 'connector.js answers initialize as "notes 0.0.1", and addon.json says "notes 1.0.0".');
+  refused('a connector that answers ping with an error', connector('    answer({});', "    refuse(-32601, 'no');"), 'connector.js answered ping with an error.');
+  refused('a connector that answers a request it doesn\'t know', connector('refuse(-32601, `Method not found: ${m.method}`);', 'answer({});'), "connector.js answered a request it doesn't know, and not with an error.");
+  refused('a connector that does not answer one', connector('refuse(-32601, `Method not found: ${m.method}`);', ''), 'connector.js did not answer orchestratinator/unknown within 5 seconds.');
+  refused('a connector that never ends its line', (d) => writeFileSync(join(d, 'connector.js'), "const b = Buffer.alloc(1 << 20, 97); const more = () => { while (process.stdout.write(b)); process.stdout.once('drain', more); }; more();\n"), 'connector.js wrote a line longer than 16 MB, or never ended one.');
+  refused('a tool with no inputSchema', connector("inputSchema: { type: 'object', properties: { text:", "schema: { type: 'object', properties: { text:"), 'The tool "echo" has no inputSchema of type "object".');
+  refused('a hidden character in a tool\'s description', connector('Return the given text after', 'Return the given\\u{e0041} text after'), 'What tools/list says of "echo" has a character in it that can\'t be seen (U+E0041).');
+  const accepted = (name, change) => { const w = fresh(); change(w.in); const r = run('validate.mjs', w.in); row(name, r.code === 0, `${r.code} ${r.err}${r.out}`); };
+  accepted('a line separator inside a tool\'s description does not end the line it is in', connector('Return the given text after', 'Return the given\\u2028text after'));
+  accepted('tools/list in two pages is read whole', connector('answer({ tools: TOOLS });', "answer(m.params && m.params.cursor ? { tools: TOOLS.slice(2) } : { tools: TOOLS.slice(0, 2), nextCursor: 'b' });"));
+
+  // A clone on Windows, where git turns line endings into CRLF unless it is told not to.
+  {
+    const w = fresh();
+    run('pack.mjs', w.in, '--root', w.root);
+    const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.autocrlf=true', '-c', 'core.safecrlf=false', ...args], { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    cpSync(resolve(tools, '..', '.gitattributes'), join(w.root, '.gitattributes'));
+    git(w.root, 'init', '-q');
+    git(w.root, 'add', '-A');
+    const clone = join(w.root, '..', 'clone');
+    git(w.root, 'checkout-index', '-a', `--prefix=${clone}/`);
+    const c = run('check.mjs', '--root', clone);
+    row('file: a clone made with core.autocrlf=true passes check untouched', c.code === 0 && !readFileSync(join(clone, 'index.json'), 'utf8').includes('\r'), `${c.code} ${c.err}${c.out}`);
+    // And what somebody there commits is what they packed, CRLF of their own included.
+    edit(join(w.in, 'README.md'), (t) => t.replaceAll('\n', '\r\n'));
+    manifest(w.in, (m) => { m.version = '1.0.1'; });
+    run('pack.mjs', w.in, '--root', clone);
+    git(clone, 'init', '-q');
+    git(clone, 'add', '-A');
+    const back = join(w.root, '..', 'back');
+    git(clone, 'checkout-index', '-a', `--prefix=${back}/`);
+    const b = run('check.mjs', '--root', back);
+    row('file: and what is committed from it passes too', b.code === 0 && existsSync(join(back, 'add-ons', 'notes', 'notes-1.0.1.tgz')), `${b.code} ${b.err}${b.out}`);
+  }
 }
 
 function gunzip(buffer) {

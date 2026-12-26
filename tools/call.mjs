@@ -25,11 +25,10 @@
 
 import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { needsOf, validateManifest } from './addon-manifest.mjs';
-import { ANSWER_MS, PROTOCOL, inOwnFolder, manifestOf, needNode, readFolder, startOf } from './addon.mjs';
+import { ANSWER_MS, LONG, PROTOCOL, inOwnFolder, linesOf, manifestOf, needNode, readFolder, startOf } from './addon.mjs';
 
 const USAGE = 'Usage: node tools/call.mjs <folder> <tool> [\'<json arguments>\'] [--set key=value ...] [--set-env key=NAME ...] [--wait seconds] [--stand-in port]';
 
@@ -105,6 +104,7 @@ for (const [key, text] of Object.entries(given.values)) {
     if (text !== 'true' && text !== 'false') misuse(`The setting "${key}" is true or false.`);
     values[key] = text === 'true';
   } else {
+    if ([...text].length > 500) misuse(`The setting "${key}" is longer than 500 characters, the most Orchestratinator takes.`);
     values[key] = text;
   }
 }
@@ -131,6 +131,7 @@ function callOnce(dir) {
       over = true;
       for (const w of waits.values()) clearTimeout(w.timer);
       if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      child?.stdout?.destroy();
       done({ ...out, said: said.trim() });
     };
     try {
@@ -143,7 +144,8 @@ function callOnce(dir) {
     child.stdin.on('error', () => {});
     child.stderr.on('data', (d) => { said = (said + d).slice(-4000); });
     child.on('exit', (code) => finish({ fault: `${entry} ended${code === null ? '' : ` with code ${code}`} before it had answered.` }));
-    createInterface({ input: child.stdout }).on('line', (line) => {
+    linesOf(child.stdout, (line) => {
+      if (over) return;
       let message;
       try { message = JSON.parse(line); } catch { finish({ fault: `${entry} wrote a line to stdout that is not JSON; stdout carries only its answers.` }); return; }
       const w = waits.get(message?.id);
@@ -151,7 +153,7 @@ function callOnce(dir) {
       waits.delete(message.id);
       clearTimeout(w.timer);
       w.resolve(message);
-    });
+    }, () => finish({ fault: `${entry} ${LONG}` }));
     const request = (method, params, ms) => new Promise((res) => {
       const id = ++nextId;
       const timer = setTimeout(() => finish({ fault: `${entry} did not answer ${method === 'tools/call' ? tool : method} within ${ms / 1000} seconds.` }), ms);
@@ -181,6 +183,6 @@ for (const part of content) console.log(part?.type === 'text' ? String(part.text
 if (out.result?.structuredContent !== undefined) console.log(`structuredContent: ${JSON.stringify(out.result.structuredContent)}`);
 if (out.result?.isError) {
   console.error('The tool answered isError: an agent reads the words above as a failure.');
-  process.exit(1);
 }
-process.exit(content.length ? 0 : 1);
+// Not process.exit, which ends before a long result has gone down a pipe.
+process.exitCode = content.length && !out.result.isError ? 0 : 1;

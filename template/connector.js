@@ -21,6 +21,13 @@
 //   - there is no proxy setting, and none can be added.
 'use strict';
 
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+// Its own id and version, for initialize below. Read from the manifest, so
+// that raising the version there is enough.
+const { id, version } = JSON.parse(readFileSync(join(__dirname, 'addon.json'), 'utf8'));
+
 const GREETING = process.env.SAMPLE_GREETING || 'Hello';
 // A setting marked sensitive. Never write it to stderr or return it from a tool.
 const KEY = process.env.SAMPLE_KEY || '';
@@ -51,8 +58,8 @@ const TOOLS = [
   },
   {
     name: 'page_title',
-    description: 'Fetch the page at example.com and return its title.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'Fetch a page at example.com and return its title.',
+    inputSchema: { type: 'object', properties: { page: { type: 'string', description: 'The page\'s name, such as about. Leave it out for the front page.' } } },
   },
   {
     name: 'check',
@@ -85,9 +92,24 @@ async function ask(path, ms) {
   }
 }
 
+// A name or an id from outside, made safe to put into an address, or null.
+// encodeURIComponent takes care of "/", "?" and "#", but leaves "." and ".."
+// as they are, and those climb to another address of the service.
+function segment(text) {
+  return typeof text === 'string' && text !== '' && text !== '.' && text !== '..' ? encodeURIComponent(text) : null;
+}
+
 // A tool may answer at once or return a promise. Either way its answer is
 // sent under the id of the call that asked.
 async function call(name, args) {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return null;
+  // An argument the tool does not have is refused, not dropped: with it
+  // dropped, a misspelt one changes what the call does and nobody is told.
+  const takes = Object.keys(tool.inputSchema.properties);
+  const unknown = Object.keys(args).find((a) => !takes.includes(a));
+  if (unknown !== undefined) return failure(`${name} has no argument "${unknown.slice(0, 80)}". It takes ${takes.join(', ') || 'none'}.`);
+
   if (name === 'echo') {
     if (typeof args.text !== 'string') return failure('echo needs text.');
     const said = `${GREETING}, ${args.text}`;
@@ -97,11 +119,13 @@ async function call(name, args) {
   if (name === 'page_title') {
     // A tool that waits on the service. Say a failure in words an agent can
     // act on, and never put a setting in them.
-    const page = await ask('/', 20000);
+    const path = args.page === undefined ? '' : segment(args.page);
+    if (path === null) return failure('page is the name of one page, such as about.');
+    const page = await ask(`/${path}`, 20000);
     if (!page) return failure(`Could not reach ${HOST}.`);
     if (page.status !== 200) return failure(`${HOST} answered ${page.status}.`);
     const title = /<title>([^<]{1,200})<\/title>/i.exec(page.text);
-    return title ? result(title[1].trim()) : failure(`The page at ${HOST} has no title.`);
+    return title ? result(title[1].trim()) : failure(`That page at ${HOST} has no title.`);
   }
   if (name === 'check') {
     // The check tool: no arguments, one line of text, and a status the board
@@ -137,7 +161,7 @@ function receive(line) {
   if (m.method === 'initialize') {
     // Answer with the version asked for when it is one you know, else your newest.
     const asked = m.params && m.params.protocolVersion;
-    answer({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'sample', version: '1.0.0' } });
+    answer({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: id, version } });
   } else if (m.method === 'ping') {
     answer({});
   } else if (m.method === 'tools/list') {

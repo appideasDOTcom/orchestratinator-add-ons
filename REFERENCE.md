@@ -12,6 +12,7 @@ Everything an add-on can say and do. The [README](README.md) is the short way in
 - [A view's messages](#a-views-messages)
 - [How it should look and read](#how-it-should-look-and-read)
 - [What people see](#what-people-see)
+- [What review refuses](#what-review-refuses)
 - [Licenses](#licenses)
 
 ## The folder
@@ -21,12 +22,14 @@ Everything an add-on can say and do. The [README](README.md) is the short way in
 | `addon.json` | Required | The manifest |
 | A connector | Optional | One JavaScript file (`.js`, `.cjs` or `.mjs`; `.js` is CommonJS), 4 MB at most |
 | A view | Optional | One HTML file with its script and style inside it, 4 MB at most |
-| `icon.svg` | Optional | One SVG, view box `0 0 24 24`, 20 KB at most, with no text, script, image, style sheet or link |
-| `README.md`, `LICENSE` | To share it | Not needed to add a folder on your own computer |
+| `icon.svg` | Optional | One SVG with `xmlns="http://www.w3.org/2000/svg"` and view box `0 0 24 24`, 20 KB at most, with no text, script, image, style sheet or link |
+| `README.md`, `LICENSE` | To share it | 100 KB each at most. `LICENSE` holds the text of the license `addon.json` names. Not needed to add a folder on your own computer |
+
+A file's name is letters, digits, `.`, `_` and `-`, 64 characters at most. Save `addon.json` as UTF-8 without a byte order mark.
 
 Only the files the manifest names are read and copied: `addon.json`, the connector, the view and the icon. Anything else in the folder is ignored, so the folder can be a repository's root. It also means a connector can't read a data file you keep beside it: put the data in the connector.
 
-A build step is fine. The built file is the one the manifest names, so it's the one read in review. A file written by hand is the easiest to review.
+A build step is fine. The built file is the one the manifest names, so it's the one read in review, and a person has to be able to read it: don't minify it. A file written by hand is the easiest to review.
 
 ## addon.json
 
@@ -60,10 +63,10 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 |---|---|---|
 | `manifest_version` | Required | `1` |
 | `id` | Required | Lower case letters, digits and hyphens, starting with a letter, 24 at most. Not `orchestratinator`. Adding a zip or a folder whose id is already added replaces that add-on |
-| `name` | Required | 40 characters at most. Two add-ons on one board cannot share a name |
+| `name` | Required | 40 characters at most. Two add-ons on one board cannot share a name, so two on the list can't either |
 | `version` | Required | Three numbers, `1.2.3` |
 | `description` | Required | One sentence, 160 characters at most |
-| `author` | Required | `name` (40 at most) and, if you like, an https `url` |
+| `author` | Required | `name` (40 at most) and, if you like, an https `url`, 300 at most |
 | `license` | To share it | One of the SPDX ids under [Licenses](#licenses) |
 | `icon` | Optional | `"icon.svg"` |
 | `compatibility` | To share it | `{ "orchestratinator": ">=0.20.0" }`. An older app refuses to add it and says which version it needs |
@@ -72,7 +75,7 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | `server` | Optional | The connector, or a service people sign in to. See [The connector](#the-connector) and [A sign-in instead of a connector](#a-sign-in-instead-of-a-connector) |
 | `view` | Optional | The window. See [The view](#the-view) |
 
-A field that isn't in this table is refused by the check.
+A field that isn't in this table is refused by the check, and so is a character nobody can see, such as a zero-width space.
 
 Field names follow the [MCP Bundle manifest](https://github.com/modelcontextprotocol/mcpb) wherever the two overlap.
 
@@ -92,7 +95,7 @@ Each entry of `user_config` is one setting. Orchestratinator draws them in **Set
 
 | Field | What it is |
 |---|---|
-| The key | Letters, digits, underscores and hyphens, 64 at most, and not digits alone |
+| The key | Letters, digits, underscores and hyphens, 64 at most, not digits alone, and not starting with an underscore |
 | `type` | `"string"`, `"number"` or `"boolean"` |
 | `title` | Required. The label, 24 characters at most. It also appears [inside sentences](#words) |
 | `description` | Shown only when the pointer rests on the setting, so nobody has to have read it to fill the field in. 120 characters at most |
@@ -146,7 +149,7 @@ There can be 16 variables, 500 characters each. Names that change how the connec
 
 **Its tools.** `server.tools` lists their names: lower case letters, digits and underscores, 40 characters at most, 40 tools at most. The list has to equal what `tools/list` answers, or no agent is given the connector. In `tools/list` each tool has a `description` and an `inputSchema` of type `object`. Annotations and an `outputSchema` can be declared; nothing reads them.
 
-**Check your own arguments.** A call from your view sends whatever the view sends. Refuse a misspelt argument on a tool that writes; don't drop it.
+**Check your own arguments.** A call from your view sends whatever the view sends. Refuse a misspelt argument on a tool that writes; don't drop it. Before you put an id or a name into an address, refuse `.` and `..`: `encodeURIComponent` leaves them as they are, and they lead to another address of the service. The template does both.
 
 **A result** is text, because that is what an agent reads, about 20 KB at most. Add `structuredContent` when your view reads the same tool. When a tool fails, answer `isError: true` with plain words: the agent reads exactly those. Write times in UTC.
 
@@ -176,7 +179,7 @@ Some services run an MCP server of their own and let people sign in to it. Then 
 |---|---|---|
 | `type` | Required | `"remote"` |
 | `url` | Required | The service's MCP server: an `https` address under one of your `sites`. It may have a query |
-| `scopes` | Optional | What the sign-in asks for. Ask for as little as your tools need: people read it on the service's own page |
+| `scopes` | Optional | What the sign-in asks for, 24 at most, 100 characters each. Ask for as little as your tools need: people read it on the service's own page |
 | `tools` | Required | The tools agents get. The server may have more, and no agent sees those. Names can have upper case letters and hyphens here. One the server doesn't have is left out, without an error |
 | `everyday` | Optional | The tools that run without a prompt. See [Everyday tools](#everyday-tools) |
 
@@ -387,6 +390,18 @@ When your add-on comes from the list, an agent asks before it uses one of your t
 | Nobody has signed in, the service said no, or the sign-in has run out | "Not signed in", with **Sign in** beside it |
 | The connector doesn't start, or doesn't answer | "Isn't answering", and "It said:" with its last line on stderr |
 | `tools/list` and `server.tools` differ | "Isn't answering", and "It said: its tools differ from its manifest" |
+
+## What review refuses
+
+A person reads every add-on before it goes on the list. The check here can't see these, and any of them keeps an add-on off it:
+
+- **A key, or a person's words, sent anywhere you didn't name.** Every address your connector asks is under `sites`.
+- **Code that works around the limits a connector runs in**, whatever it is for. That includes reaching the computer it runs on in any way, changing Node's or JavaScript's own functions, and running text as code.
+- **Words that steer agents.** A tool's description and its results say what the tool does and what it found. They don't tell an agent to do anything else.
+- **Code nobody can read:** minified, or text that is decoded and then used.
+- **A tool that can't be undone among the [everyday](#everyday-tools) ones.**
+- **A sentence that isn't true**, in the README or the description.
+- **An update to an add-on that isn't yours**, unless its author says so on the pull request.
 
 ## Licenses
 
