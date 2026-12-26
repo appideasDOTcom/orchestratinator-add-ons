@@ -1,4 +1,87 @@
 {
   "index": 1,
-  "addons": []
+  "addons": [
+    {
+      "manifest": {
+        "manifest_version": 1,
+        "id": "jira",
+        "name": "Jira",
+        "version": "1.2.0",
+        "description": "Lets your agents find, file, comment on, assign and move issues in Jira Cloud, with Atlassian's own tools.",
+        "author": {
+          "name": "APP(ideas)",
+          "url": "https://appideas.com"
+        },
+        "license": "MIT",
+        "icon": "icon.svg",
+        "sites": [
+          "atlassian.com"
+        ],
+        "server": {
+          "type": "remote",
+          "url": "https://mcp.atlassian.com/v2/mcp?tools=all",
+          "scopes": [
+            "offline_access",
+            "read:me",
+            "read:account",
+            "read:jira:agent-interface",
+            "write:jira:agent-interface",
+            "search:jira:agent-interface"
+          ],
+          "tools": [
+            "getAccessibleAtlassianResources",
+            "atlassianUserInfo",
+            "searchJiraIssuesUsingJql",
+            "getJiraIssue",
+            "listJiraIssueComments",
+            "listJiraProjects",
+            "listJiraProjectIssueTypesMetadata",
+            "listJiraIssueTransitions",
+            "lookupJiraAccountId",
+            "createJiraIssue",
+            "addOrEditJiraIssueComment",
+            "editJiraIssue",
+            "transitionJiraIssue"
+          ],
+          "everyday": [
+            "getAccessibleAtlassianResources",
+            "atlassianUserInfo",
+            "searchJiraIssuesUsingJql",
+            "getJiraIssue",
+            "listJiraIssueComments",
+            "listJiraProjects",
+            "listJiraProjectIssueTypesMetadata",
+            "listJiraIssueTransitions",
+            "lookupJiraAccountId",
+            "createJiraIssue",
+            {
+              "tool": "addOrEditJiraIssueComment",
+              "unless": [
+                "commentId",
+                "commentVisibility",
+                "jsmCommentType"
+              ]
+            },
+            "editJiraIssue",
+            {
+              "tool": "transitionJiraIssue",
+              "unless": [
+                "update",
+                "fields",
+                "historyMetadata"
+              ]
+            }
+          ]
+        },
+        "compatibility": {
+          "orchestratinator": ">=0.20.0"
+        }
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"24\" height=\"24\" fill=\"#0C4E80\"/><path d=\"M5.8 8.6l1.5 1.5L10 7.2M5.8 15.4l1.5 1.5L10 14\" stroke=\"#F7943F\"/><path d=\"M13 8.7h5.2M13 15.5h5.2\" stroke=\"#fff\"/></svg>\n",
+      "path": "add-ons/jira",
+      "archive": "jira-1.2.0.tgz",
+      "size": 3130,
+      "sha256": "9a2c3fbdcdaf48afd750f939cb1aab6ffdf5b53e2cb571d9d61f00e5f7057d0f"
+    }
+  ]
 }
