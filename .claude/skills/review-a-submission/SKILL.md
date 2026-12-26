@@ -44,7 +44,11 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    can change or remove for good, and which tools run without asking.
 3. **`everyday`.** For each tool, can a person undo what it does, on the real
    service? Read every argument, and never go by the service's own hints. The
-   table is under "Which tools belong in it" in REFERENCE.md.
+   table is under "Which tools belong in it" in REFERENCE.md. One exception: a
+   tool that replaces words can stay when `unless` can't ask without stopping
+   everyday calls too. Then find the sentences in the README that say which words
+   an agent can replace, and that the old ones can be lost. Without them, the tool
+   comes out of `everyday`.
 4. **The connector, whole.**
    - Follow the key: every place it goes. The app doesn't hold a connector to
      `sites`, so only this reading does. A request to a host that isn't named is
