@@ -75,8 +75,14 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    and ask the list's owner when they differ.
 
 The checks look for characters nobody can see in the manifest and in what the
-connector says of its tools, and nowhere else. Look for them in the README, the
-connector and the view.
+connector says of its tools, and nowhere else. This lists every character outside
+plain ASCII in the other files too. Accents and dashes are fine. Look up any you
+can't see on the page:
+
+```sh
+find change/add-ons/<id> -type f ! -name '*.tgz' -exec perl -CSD -ne \
+  'while (/([^\t\n\r -~])/g) { printf "%s:%d U+%04X\n", $ARGV, $., ord $1 } close ARGV if eof' {} +
+```
 
 ## 3. Then start it
 
@@ -95,6 +101,16 @@ maintainer allows them to run. Look at which files changed before allowing it: w
 anything under `.github/` among them, both names can be faked and green means
 nothing.
 
+To see where a green `judge` came from, open its run. The status is posted by
+`github-actions[bot]`, and the run's event is `workflow_run`, on branch `main`:
+
+```sh
+gh api repos/appideasDOTcom/orchestratinator-add-ons/commits/<sha>/statuses \
+  --jq '.[] | select(.context=="judge") | .creator.login + " " + .state + " " + .target_url'
+gh run view <the number at the end of that address> -R appideasDOTcom/orchestratinator-add-ons \
+  --json event,headBranch,headSha,conclusion
+```
+
 ## 4. Answer
 
 - Each fault: the file, the line, what is wrong and what has to change. Don't
@@ -105,5 +121,18 @@ nothing.
 - Merging, posting on the pull request and taking an add-on off the list are the
   list's owner's to do or to approve. Taking one off is done on `main`, since a
   pull request that does it is always red.
+
+## 5. After the merge
+
+Compare what GitHub serves with what you read, from the same scratch folder:
+
+```sh
+L=https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main
+git -C change diff --name-only origin/main...HEAD | while read -r f; do
+  curl -sSf "$L/$f" | cmp - "change/$f" && echo "same: $f"; done
+```
+
+Every file has to come back as "same". GitHub can serve the old `index.json` for
+about five minutes after a merge, so wait and try again before you call it a fault.
 
 Delete the scratch folder when you are done.
