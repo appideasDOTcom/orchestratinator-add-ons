@@ -50,19 +50,26 @@ An add-on is a folder with a few text files. You need [Node](https://nodejs.org)
 
 ## Share it
 
-1. **Pack it.** This makes your folder in `add-ons` and updates `index.json`, so you never edit either by hand:
+1. **Pack it.** In your clone of the fork, make a branch and pack your folder there. This makes your folder in `add-ons` and updates `index.json`, so you never edit either by hand:
 
    ```
+   git switch -c my-add-on
    node tools/pack.mjs ../my-add-on
    ```
 
    Changed something before sharing it? Pack it again with `--again`.
 
-2. **Open a pull request** with that one folder and `index.json`, and nothing else. The same checks run on it, and then a person reads it. The reference says [what review refuses](REFERENCE.md#what-review-refuses).
+2. **Commit it, then check it** as the pull request will be checked:
+
+   ```
+   node tools/check.mjs --base origin/main
+   ```
+
+3. **Open a pull request** with that one folder and `index.json`, and nothing else. The same checks run on it, and then a person reads it. The reference says [what review refuses](REFERENCE.md#what-review-refuses).
 
    To take your add-on off the list, open an issue. A pull request can't remove one.
 
-**To update it,** raise the version in `addon.json`, then pack it and open a pull request again. A version that is already listed never changes.
+**To update it,** raise the version in `addon.json`, then pack it, check it and open a pull request again. A version that is already listed never changes.
 
 ## What an add-on needs
 

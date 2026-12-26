@@ -1,0 +1,10 @@
+# A change to any of these needs the owner's approval before it can be merged.
+# An add-on touches none of them.
+
+# The checks, this file with them, and the tools they run
+/.github/       @appideasDOTcom
+/tools/         @appideasDOTcom
+# How git writes the files the checks read
+/.gitattributes @appideasDOTcom
+# Which add-ons are featured
+/featured.json  @appideasDOTcom
