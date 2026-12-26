@@ -1,0 +1,17 @@
+{
+  "release": 1,
+  "id": "sentry",
+  "version": "1.3.0",
+  "compatibility": {
+    "orchestratinator": ">=0.20.0"
+  },
+  "archive": "sentry-1.3.0.tgz",
+  "size": 3847,
+  "sha256": "dcbb53ec8e995dc6218b706aaec2d67887a8914177862db22620a7ca454403d2",
+  "files": {
+    "addon.json": "3b54eb906a6c5f3757a9571830062b71eef4beb2b70570618c9072225e032585",
+    "icon.svg": "ef1637a844292a2fb8290a9a790ac026fc006dae9b633482270e1770e614ed6d",
+    "LICENSE": "ec7d0ed35f31ecff5b5f6b62fe21223a8af028a2ce24d7a023c45bd52a0e3415",
+    "README.md": "3c216734d71d64b3f1345a86248509c2e682fa280c4e2fc5920e9a78e97da622"
+  }
+}
