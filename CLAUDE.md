@@ -37,7 +37,7 @@ node tools/check.mjs                      # every listed add-on, and index.json
 node tools/check.mjs --base origin/main   # also what this branch changes. It reads commits, not unsaved work
 ```
 
-On a pull request, `check` runs the pull request's own copy of the tools, so it is only a quick word for the author. **`judge` is the verdict:** it runs `main`'s copy. Both are required before a merge, and so is the owner's approval for the paths in `.github/CODEOWNERS`.
+On a pull request, `check` runs the pull request's own copy of the tools, so it is only a quick word for the author. **`judge` is the verdict:** it runs `main`'s copy. Both are required before a merge, and so is the owner's approval for the paths in `.github/CODEOWNERS`. Keep all three: a pull request that changes the workflows can fake both names, and then the approval is what stops it.
 
 Neither one says that an add-on is safe or that its README is true. A person's reading does that. On a pull request that touches no add-on, a green `judge` says nothing about the change.
 

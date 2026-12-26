@@ -12,4 +12,5 @@
 /index.json
 
 # Our own add-ons
-/add-ons/jira/  @appideasDOTcom
+/add-ons/jira/   @appideasDOTcom
+/add-ons/trello/ @appideasDOTcom

@@ -30,8 +30,8 @@ so.
 | `validate.mjs`, `pack.mjs`, `call.mjs`, `stand-in.cjs` | What an author runs |
 | `test.mjs` | The suite |
 
-**The first three are held byte for byte to the app's copies.** Agree a change with
-the app's maintainers, and change both sides together. Compare them with `cmp`
+**The first three are held byte for byte to the app's copies.** A change starts in the
+app and is copied here, so ask the app's maintainers for it. Compare them with `cmp`
 before and after.
 
 A rule goes in one place, where every tool reads it: `addon.mjs` for this list's,
@@ -45,7 +45,7 @@ A rule goes in one place, where every tool reads it: `addon.mjs` for this list's
 | `template/` | Also finish a copy of it and take that through `validate`, `pack` and `check` in a scratch clone. An unfinished copy is refused on purpose |
 | `template/view.html` | Also open it in Orchestratinator, in light and dark. The suite reads its text and never draws it |
 | `featured.json` | `node tools/build-index.mjs`, then `node tools/check.mjs` |
-| `.github/workflows/judge.yml` | Its steps by hand on a scratch pull request. That `main`'s copy is the one that runs can only be seen on GitHub |
+| `.github/workflows/judge.yml` or `check.mjs` | Its steps by hand on a scratch pull request. That `main`'s copy is the one that runs can only be seen on GitHub |
 
 `pack.mjs`, `build-index.mjs` and `check.mjs` work on another clone with
 `--root <folder>`. Try things there and not in this one.
@@ -69,7 +69,8 @@ proves nothing.
   paths, processes or `tar`, run the suite on Windows by hand, as an administrator
   or in Developer Mode: it makes symbolic links.
 - **Read a program's lines with `linesOf`, not `node:readline`,** which also ends a
-  line at U+2028 and has no limit on its length.
+  line at U+2028 and has no limit on its length. The app has a reader of its own that
+  does the same job: when one changes what it does, so must the other.
 - **Links are refused** everywhere in the list. GitHub gives the app a link's own
   text and not the file it leads to.
 - **A tool stricter than the app** refuses work that is fine, and one looser than it
@@ -77,3 +78,6 @@ proves nothing.
 - **`judge.yml` keeps two jobs apart on purpose.** The one with an author's files has
   no permission, and the one that can post never sees the files. No secret, artifact
   or cache is used. Keep all of that.
+- **`.github/CODEOWNERS` is part of the lock.** A pull request that swaps the workflows
+  can turn "check" and "judge" green by itself. Only the owner's approval stops it, so
+  no path but `/add-ons/` and `/index.json` goes without an owner.
