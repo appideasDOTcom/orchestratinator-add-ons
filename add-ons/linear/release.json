@@ -1,0 +1,17 @@
+{
+  "release": 1,
+  "id": "linear",
+  "version": "1.2.0",
+  "compatibility": {
+    "orchestratinator": ">=0.20.0"
+  },
+  "archive": "linear-1.2.0.tgz",
+  "size": 3588,
+  "sha256": "e8088652dbf7fc195616175d2dad9ccaec72a44915d3dfa7688ab894a87d8bc3",
+  "files": {
+    "addon.json": "e5cb83b0496478a6be67777ceaad7e5b609d566ae6f0dffd2f44a54858c2bed3",
+    "icon.svg": "4eec59743b489a5328a4749972f651c03464de9d085320679456bafc850d6da9",
+    "LICENSE": "ec7d0ed35f31ecff5b5f6b62fe21223a8af028a2ce24d7a023c45bd52a0e3415",
+    "README.md": "4658afc1a1fb34ca2cf3981447f1b6eddf5b3236d52fcf8eb538ecbdefe5303d"
+  }
+}
