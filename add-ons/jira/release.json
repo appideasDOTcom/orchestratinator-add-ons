@@ -1,0 +1,17 @@
+{
+  "release": 1,
+  "id": "jira",
+  "version": "1.2.0",
+  "compatibility": {
+    "orchestratinator": ">=0.20.0"
+  },
+  "archive": "jira-1.2.0.tgz",
+  "size": 3130,
+  "sha256": "9a2c3fbdcdaf48afd750f939cb1aab6ffdf5b53e2cb571d9d61f00e5f7057d0f",
+  "files": {
+    "addon.json": "8292bae65e40ae54394bf345757c0c7c4aec89ef51ebec61f1a8e0463c42441a",
+    "icon.svg": "d8c478ffbcb94d840ee059cea43ed3ddef2f87dc8ba4104e191b7efaa95956e6",
+    "LICENSE": "ec7d0ed35f31ecff5b5f6b62fe21223a8af028a2ce24d7a023c45bd52a0e3415",
+    "README.md": "c85280dde73e123110bb2e0233646c57d4576e64c327abf132b9cabe61894863"
+  }
+}
