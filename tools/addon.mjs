@@ -325,13 +325,20 @@ export async function inOwnFolder(files, work) {
  * tools/call.mjs start a connector the same way, flag for flag. `ahead` is
  * flags to load something else in front of it (call.mjs's stand-in), in
  * place of the guard that keeps it off this computer (addon-guard.mjs).
+ *
+ * Node 26 keeps the network behind its permissions too, and Node 24 refuses
+ * the flag that opens it, so the flag is given only to a Node that knows it.
+ * The warning Node prints for it is turned off, or an author would read it as
+ * their connector's own words.
  */
+const NET_FLAGS = process.allowedNodeEnvironmentFlags.has('--allow-net') ? ['--allow-net', '--disable-warning=ExperimentalWarning'] : [];
+
 export function startOf(manifest, dir, values, ahead = null) {
   const file = join(dir, manifest.server.entry_point);
   // On Windows a program is given the person's value of these when they are left out, so they are given empty, as the app gives them.
   const own = process.platform === 'win32' ? { ...Object.fromEntries(['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH', 'SYSTEMDRIVE', 'TEMP', 'USERDOMAIN', 'USERNAME', 'WINDIR'].map((k) => [k, ''])), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) } : {};
   return {
-    args: ['--permission', `--allow-fs-read=${dir}`, '--disallow-code-generation-from-strings', ...(ahead ? [...ahead, file] : guarded(file))],
+    args: ['--permission', ...NET_FLAGS, `--allow-fs-read=${dir}`, '--disallow-code-generation-from-strings', ...(ahead ? [...ahead, file] : guarded(file))],
     env: { ...own, ...envOf(manifest, values) },
   };
 }

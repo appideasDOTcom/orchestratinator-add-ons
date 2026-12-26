@@ -71,6 +71,7 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | `icon` | Optional | `"icon.svg"` |
 | `compatibility` | To share it | `{ "orchestratinator": ">=0.20.0" }`. An older app refuses to add it and says which version it needs |
 | `sites` | Optional | 4 at most. See below |
+| `shared_floors` | Optional | `false` keeps your add-on's tools off a floor that guests can reach. See below |
 | `user_config` | Optional | 8 settings at most. See [Settings](#settings) |
 | `server` | Optional | The connector, or a service people sign in to. See [The connector](#the-connector) and [A sign-in instead of a connector](#a-sign-in-instead-of-a-connector) |
 | `view` | Optional | The window. See [The view](#the-view) |
@@ -88,6 +89,14 @@ A site is written out in the manifest and can't come from a setting. If people t
 People see the list before they add your add-on, as "Says it connects to atlassian.net". The screen says "says" because a connector could reach another host, so review reads your connector for that. With [a sign-in](#a-sign-in-instead-of-a-connector) it's "Connects to atlassian.net", because Orchestratinator holds it to the list.
 
 A link in your view to one of these sites opens on a press. A link to any other host asks the person first.
+
+### shared_floors
+
+People can invite guests to a floor, and guests can ask its agents for things. The agents then use your tools as the person who added the add-on.
+
+Write `"shared_floors": false` when only that person may use the service, for example because its terms say so. Agents on a floor that guests can reach then don't get your add-on's tools. Leaving it out, or `true`, lets them.
+
+It doesn't hide what agents have already written on a floor. A guest who comes later can read that, so say so in your README.
 
 ## Settings
 
@@ -179,8 +188,8 @@ Some services run an MCP server of their own and let people sign in to it. Then 
 |---|---|---|
 | `type` | Required | `"remote"` |
 | `url` | Required | The service's MCP server: an `https` address under one of your `sites`. It may have a query |
-| `scopes` | Optional | What the sign-in asks for, 24 at most, 100 characters each. Ask for as little as your tools need: people read it on the service's own page |
-| `tools` | Required | The tools agents get. The server may have more, and no agent sees those. Names can have upper case letters and hyphens here. One the server doesn't have is left out, without an error |
+| `scopes` | Optional | What the sign-in asks for, 24 at most, 100 characters each. Ask for as little as your tools need: people read it on the service's own page. Some services take only their whole list, and their page won't say so. Then ask for all of it, and say in your README what your add-on doesn't use |
+| `tools` | Required | The tools agents get, 40 at most, 40 characters each. The server may have more, and no agent sees those. Names can have upper case letters and hyphens here. One the server doesn't have is left out, without an error |
 | `everyday` | Optional | The tools that run without a prompt. See [Everyday tools](#everyday-tools) |
 
 **What doesn't go with it:** `entry_point`, `mcp_config` and `check_tool`. `user_config` is only for an add-on that also has a view.
@@ -232,9 +241,9 @@ Two things to be careful with:
 - **Don't go by the service's own hints.** A tool can say it isn't destructive and still write over someone's words.
 - **See it on the real service.** Change something, then look for the old value in its history. If you can't find it, neither can the person using your add-on, and your README has to say so.
 
-`unless` sees only which arguments a call gives, not what is in them, and not one that was left out. If leaving an argument out has an effect people should know about, say so in your README.
+`unless` sees only which arguments a call gives, not what is in them, and not one that was left out. A name inside a list or an object is part of what is in it, so `unless` can't ask about that either: say in your README what it can do, or leave the tool out of `everyday`. If leaving an argument out has an effect people should know about, say so in your README.
 
-With a sign-in, the check here can't read the service's tools, so compare every name in `everyday` and `unless` with the service's own `tools/list` answer. A misspelt name in `unless` never makes the tool ask.
+With a sign-in, the check here can't read the service's tools, so compare every name in `everyday` and `unless` with the service's own `tools/list` answer. If a tool has no argument that `unless` names, because it is misspelt or the service renamed it, that tool asks at every call.
 
 **In your README,** say which tools run without asking and what still asks. If agents read text that other people write, such as comments, say that too: it can hold words meant to steer them.
 
@@ -377,7 +386,7 @@ Orchestratinator writes these sentences itself. From you they take names (your a
 
 **When an agent wants to use a tool**
 
-When your add-on comes from the list, an agent asks before it uses one of your tools, unless the call is an [everyday](#everyday-tools) one. The prompt reads `Sample · echo: text: "hi"`: your name, the tool's name, then every argument and its value, in the order they were sent, cut at 300 characters. Put short arguments first and long text last.
+When your add-on comes from the list, an agent asks before it uses one of your tools, unless the call is an [everyday](#everyday-tools) one. The prompt reads `Sample · echo: text: "hi"`: your name, the tool's name, then every argument and its value, in the order they were sent. It has room for 300 characters. Long texts are shortened first, wherever they are in the call, and each ends in "…", so people can still see every other argument. A call that is still too long is cut at 300, so put the arguments that matter most first.
 
 **When something is wrong**
 

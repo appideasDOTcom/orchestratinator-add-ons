@@ -649,6 +649,8 @@ async function manifestRows() {
     m('an icon under another name', (x) => { x.icon = 'mark.svg'; }, 'icon is not "icon.svg".'),
     m('a version of the app written another way', (x) => { x.compatibility.orchestratinator = '0.20'; }, 'compatibility.orchestratinator is not written as ">=0.20.0".'),
     m('sites that are not a list', (x) => { x.sites = 'example.com'; }, 'sites is not a list.'),
+    m('shared floors as text', (x) => { x.shared_floors = 'false'; }, 'shared_floors is not true or false.'),
+    m('shared floors with nothing', (x) => { x.shared_floors = null; }, 'shared_floors is not true or false.'),
     m('five sites', (x) => { x.sites = ['a.com', 'b.com', 'c.com', 'd.com', 'e.com']; }, 'sites has more than 4 entries.'),
     ...['com', '127.0.0.1', 'https://example.com', 'example.com:443', 'example.com/a', '*.example.com', '', 7].map((site) => m(`the site ${JSON.stringify(site)}`, (x) => { x.sites = [site]; }, 'is not a full host name such as "atlassian.net".')),
     m('settings that are not an object', (x) => { x.user_config = []; }, 'user_config is not an object.'),
@@ -709,6 +711,8 @@ async function manifestRows() {
   const good = validateManifest(raw).manifest;
   row('manifest: a variable is a setting\'s value, else its default, and an empty one is not set', JSON.stringify([envOf(good, { key: 'k' }), envOf(good, {})]) === '[{"SAMPLE_GREETING":"Hello","SAMPLE_KEY":"k"},{"SAMPLE_GREETING":"Hello"}]', JSON.stringify(envOf(good, {})));
   row('manifest: the required setting with no value is the one it needs', needsOf(good, []) === 'key' && needsOf(good, ['key']) === null, needsOf(good, []));
+  const shared = [false, true, undefined].map((v) => validateManifest({ ...raw, shared_floors: v }).manifest);
+  row('manifest: shared_floors is kept when it is false, and true is the same as leaving it out', shared[0]?.shared_floors === false && shared.slice(1).every((x) => x && !('shared_floors' in x)), JSON.stringify(shared.map((x) => x?.shared_floors)));
   const says = (change, listed) => { const x = structuredClone(raw); change(x); return JSON.stringify(saysOf(validateManifest(x).manifest, { listed })); };
   const some = says((x) => { x.server.everyday = ['whoami']; }, true);
   row('manifest: people are told of the program, the tools that do not ask, the site and the window', some === '[{"kind":"program"},{"kind":"tools","everyday":["whoami"],"all":false},{"kind":"site","host":"example.com"},{"kind":"window"}]', some);

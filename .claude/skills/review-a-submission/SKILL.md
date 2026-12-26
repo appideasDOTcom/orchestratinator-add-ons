@@ -68,7 +68,10 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    the address, the scopes against the tools, and that the README says the service
    can change its tools by itself. The check can't see the service's tools, so
    compare every name in `tools`, `everyday` and `unless` with the service's own
-   list. A misspelt name in `unless` never makes a tool ask.
+   list. A misspelt name in `unless` makes its tool ask at every call.
+   `compare-tools.mjs`, beside this file, does that from the service's saved
+   answer to `tools/list`, which the author has. With `--all` it prints every
+   argument too: read those for point 3 above.
 8. **An update.** Read `git -C change diff origin/main...HEAD`. New sites, scopes,
    tools and everyday tools are what people are asked about. **Nothing checks whose
    add-on it is:** compare the pull request's author with whoever sent it before,
@@ -121,6 +124,16 @@ gh run view <the number at the end of that address> -R appideasDOTcom/orchestrat
 - Merging, posting on the pull request and taking an add-on off the list are the
   list's owner's to do or to approve. Taking one off is done on `main`, since a
   pull request that does it is always red.
+
+## Before the merge
+
+- **Compare the archive's sum with the one you read,** not the version number. An
+  author can pack the same number again until it is listed.
+- **More than one add-on waiting: merge one at a time.** Each pull request rewrites
+  `index.json`. After a merge, the next branch takes in `main` and runs
+  `node tools/build-index.mjs`. Its archive stays as it was.
+- **An add-on that needs a change to the tools waits for it.** `judge` runs `main`'s
+  copy, so that change is merged first, in a pull request of its own.
 
 ## 5. After the merge
 

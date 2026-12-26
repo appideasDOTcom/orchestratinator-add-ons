@@ -12,5 +12,9 @@
 /index.json
 
 # Our own add-ons
-/add-ons/jira/   @appideasDOTcom
-/add-ons/trello/ @appideasDOTcom
+/add-ons/canva/                 @appideasDOTcom
+/add-ons/jira/                  @appideasDOTcom
+/add-ons/linear/                @appideasDOTcom
+/add-ons/pages-and-databases/   @appideasDOTcom
+/add-ons/sentry/                @appideasDOTcom
+/add-ons/trello/                @appideasDOTcom

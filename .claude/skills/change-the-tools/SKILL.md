@@ -14,11 +14,10 @@ older, put a newer one first on `PATH` for that shell. With nvm:
 export PATH="$(ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v24.* | tail -1)/bin:$PATH"; node -v
 ```
 
-**Use 24, not 26, for the suite.** On Node 26 three rows are red with nothing broken:
-`--permission` there also blocks the network, unless `--allow-net` is given. Node 24
-refuses that flag, so it can't simply be added. The flags in `addon.mjs` follow the
-app's: a fix starts there. Until then, an author on Node 26 can't reach a service
-with `call.mjs`.
+**After a change to how a connector is started, run the suite on 24 and on 26.** Node 26
+keeps the network behind `--permission` unless `--allow-net` is given, and Node 24
+refuses that flag. So `addon.mjs` gives it only to a Node that knows it. The flags
+follow the app's: a change starts there.
 
 There is nothing to install: no `package.json`, and built-in modules only. Keep it
 so.
