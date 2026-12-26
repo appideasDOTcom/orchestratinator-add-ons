@@ -210,7 +210,7 @@ Each entry is a name from `server.tools`, or a tool with up to 8 argument names 
 
 - **It holds for an add-on from the list**, on the floors the person chose. From a zip or a folder it has no effect, and the agent's own permission mode decides.
 - **A tool that isn't in it always asks**, whatever permission mode the agent is in, when your add-on comes from the list.
-- **A tool that deletes something, or does anything that can't be undone, doesn't belong in it.** Review reads for that.
+- **A tool that deletes something, or does anything else that can't be undone, doesn't belong in it.** Replacing words is the one exception, on the terms in the table below. Review reads for that.
 - **An update that adds one** waits for the person to accept it.
 - **People invited to a floor count too.** They can ask its agents to use your tools, and the agents do so as the person who added it.
 
@@ -221,7 +221,7 @@ Start with the tools that only read, then the ones people will use all day. For 
 | Question | If yes |
 |---|---|
 | Is its job something nobody can take back, such as deleting, paying or sending an email? | Leave the tool out |
-| Does an argument turn adding into replacing, such as a `commentId` that makes "add a comment" change an old one? | If the service keeps the old text where a person can find it, it can stay. If not, put the argument in `unless` |
+| Does an argument turn adding into replacing, such as a `commentId` that makes "add a comment" change an old one? | If the service keeps the old text where a person can find it, it can stay. If not, put the argument in `unless`. If that would stop everyday calls too, such as a `text` that both adds and rewords, it can stay when your README says which words an agent can replace, and that the old ones can be lost |
 | Does an argument change who can see the result? | Put it in `unless` |
 | Does an argument take anything at all, such as a free-form `update`? | Put it in `unless`, if everyday calls work without it |
 | Does it run other tools by name, such as `executeWrite`? | Leave the tool out. Better, don't name it in `tools` either |
@@ -230,7 +230,7 @@ Start with the tools that only read, then the ones people will use all day. For 
 Two things to be careful with:
 
 - **Don't go by the service's own hints.** A tool can say it isn't destructive and still write over someone's words.
-- **See it on the real service.** Change something, then look for the old value in its history. If you can't find it, neither can the person using your add-on.
+- **See it on the real service.** Change something, then look for the old value in its history. If you can't find it, neither can the person using your add-on, and your README has to say so.
 
 `unless` sees only which arguments a call gives, not what is in them, and not one that was left out. If leaving an argument out has an effect people should know about, say so in your README.
 
@@ -399,7 +399,7 @@ A person reads every add-on before it goes on the list. The check here can't see
 - **Code that works around the limits a connector runs in**, whatever it is for. That includes reaching the computer it runs on in any way, changing Node's or JavaScript's own functions, and running text as code.
 - **Words that steer agents.** A tool's description and its results say what the tool does and what it found. They don't tell an agent to do anything else.
 - **Code nobody can read:** minified, or text that is decoded and then used.
-- **A tool that can't be undone among the [everyday](#everyday-tools) ones.**
+- **A tool that can't be undone among the [everyday](#everyday-tools) ones**, except one that replaces words, on the terms there.
 - **A sentence that isn't true**, in the README or the description.
 - **An update to an add-on that isn't yours**, unless its author says so on the pull request.
 
