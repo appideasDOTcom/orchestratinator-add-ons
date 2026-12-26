@@ -86,8 +86,10 @@ This starts the connector on your computer, confined, and calls no tool. The
 confinement is a seat belt and the network is open.
 
 Read `judge` on the pull request, not `check`. Until somebody
-has had a pull request merged here, GitHub may hold both at every push, until a
-maintainer allows them to run.
+has had a pull request merged here, GitHub holds both at every push, until a
+maintainer allows them to run. Look at which files changed before allowing it: with
+anything under `.github/` among them, both names can be faked and green means
+nothing.
 
 ## 4. Answer
 
