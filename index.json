@@ -82,6 +82,84 @@
       "archive": "jira-1.2.0.tgz",
       "size": 3130,
       "sha256": "9a2c3fbdcdaf48afd750f939cb1aab6ffdf5b53e2cb571d9d61f00e5f7057d0f"
+    },
+    {
+      "manifest": {
+        "manifest_version": 1,
+        "id": "trello",
+        "name": "Trello",
+        "version": "1.1.1",
+        "description": "Lets your agents do the work on your Trello cards, and file, comment on, edit and move them, with Trello's own tools.",
+        "author": {
+          "name": "APP(ideas)",
+          "url": "https://appideas.com"
+        },
+        "license": "MIT",
+        "icon": "icon.svg",
+        "sites": [
+          "trello.com",
+          "atlassian.com"
+        ],
+        "server": {
+          "type": "remote",
+          "url": "https://mcp.trello.com/v1",
+          "scopes": [
+            "offline_access",
+            "read:me",
+            "read:account",
+            "read:board:trello",
+            "write:board:trello",
+            "read:organization:trello",
+            "write:organization:trello",
+            "read:member:trello",
+            "read:member.inbox:trello",
+            "write:member.inbox:trello",
+            "read:member.planner:trello",
+            "write:member.planner:trello"
+          ],
+          "tools": [
+            "trelloReadMember",
+            "trelloReadWorkspace",
+            "trelloSearch",
+            "trelloReadBoard",
+            "trelloReadList",
+            "trelloReadCard",
+            "trelloReadChecklist",
+            "trelloWriteCard",
+            "trelloWriteChecklist",
+            "trelloWriteList",
+            "trelloWriteBoard"
+          ],
+          "everyday": [
+            "trelloReadMember",
+            "trelloReadWorkspace",
+            "trelloSearch",
+            "trelloReadBoard",
+            "trelloReadList",
+            "trelloReadCard",
+            "trelloReadChecklist",
+            {
+              "tool": "trelloWriteCard",
+              "unless": [
+                "commentId",
+                "boardId",
+                "memberId",
+                "customFieldId",
+                "customFieldValue"
+              ]
+            },
+            "trelloWriteChecklist"
+          ]
+        },
+        "compatibility": {
+          "orchestratinator": ">=0.20.0"
+        }
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"24\" height=\"24\" fill=\"#F7943F\"/><g stroke=\"#0C4E80\"><rect x=\"5\" y=\"9.6\" width=\"14\" height=\"8.4\" rx=\"1.6\"/><path d=\"M7.2 6.2h9.6\"/><path d=\"M8.4 13h3\"/></g></svg>",
+      "path": "add-ons/trello",
+      "archive": "trello-1.1.1.tgz",
+      "size": 3384,
+      "sha256": "6628e68c492d8e7eb1ac329126c2df8e142e16ac3c8a01ba6b93ec608ba95e8e"
     }
   ]
 }

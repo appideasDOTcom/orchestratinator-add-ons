@@ -1,0 +1,17 @@
+{
+  "release": 1,
+  "id": "trello",
+  "version": "1.1.1",
+  "compatibility": {
+    "orchestratinator": ">=0.20.0"
+  },
+  "archive": "trello-1.1.1.tgz",
+  "size": 3384,
+  "sha256": "6628e68c492d8e7eb1ac329126c2df8e142e16ac3c8a01ba6b93ec608ba95e8e",
+  "files": {
+    "addon.json": "a89bdaececc5e2078d64aef036defff7894503d824ef3a9bbf6df92484b218fb",
+    "icon.svg": "8d97b352035df0c64fed20843e6fa25eab23948b8e4280642754d4edb4bf83b2",
+    "LICENSE": "ec7d0ed35f31ecff5b5f6b62fe21223a8af028a2ce24d7a023c45bd52a0e3415",
+    "README.md": "fd85f87661bc684195a61330c0cd6481dd1bcbf351b4a709e562856418a9b9dd"
+  }
+}
