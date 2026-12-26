@@ -1,0 +1,17 @@
+{
+  "release": 1,
+  "id": "pages-and-databases",
+  "version": "1.2.0",
+  "compatibility": {
+    "orchestratinator": ">=0.20.0"
+  },
+  "archive": "pages-and-databases-1.2.0.tgz",
+  "size": 3766,
+  "sha256": "db2cf982803a0a8e0507cd7451b0d7b7e83ec84966b01ca810500d1d464283b9",
+  "files": {
+    "addon.json": "5be2f3695067babf9a3e30f4c1871a1fe69c8e617e127cc4e6a735ceeeb8954b",
+    "icon.svg": "cd2cfd38043af5bd63dc79dce69d52ad5a505d601f8410b78a4d5a2ee0d665ab",
+    "LICENSE": "ec7d0ed35f31ecff5b5f6b62fe21223a8af028a2ce24d7a023c45bd52a0e3415",
+    "README.md": "12e2a4c27f6b5b056c6f1ffe29fda1b253002dc12bc6dbf6af36fe1f9a00b1a6"
+  }
+}
