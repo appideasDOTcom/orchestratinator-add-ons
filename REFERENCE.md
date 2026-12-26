@@ -203,13 +203,37 @@ People sign in on the computer the add-on is on, once for every floor. Their age
 ]
 ```
 
-Each entry is a name from `server.tools`, or a tool with up to 8 argument names in `unless`. That tool asks in any call that gives one of those arguments, even an empty one. Use it when one tool both adds something and writes over something. An argument the tool doesn't have is refused by the check here.
+Each entry is a name from `server.tools`, or a tool with up to 8 argument names in `unless`. That tool asks in any call that gives one of those arguments, even an empty one. Use it when one tool both adds something and writes over something. With a connector, an argument the tool doesn't have is refused by the check here.
 
 - **It holds for an add-on from the list**, on the floors the person chose. From a zip or a folder it has no effect, and the agent's own permission mode decides.
 - **A tool that isn't in it always asks**, whatever permission mode the agent is in, when your add-on comes from the list.
 - **A tool that deletes something, or does anything that can't be undone, doesn't belong in it.** Review reads for that.
 - **An update that adds one** waits for the person to accept it.
 - **People invited to a floor count too.** They can ask its agents to use your tools, and the agents do so as the person who added it.
+
+### Which tools belong in it
+
+Start with the tools that only read, then the ones people will use all day. For each tool that changes something, read every argument it takes, not only its description. Ask:
+
+| Question | If yes |
+|---|---|
+| Is its job something nobody can take back, such as deleting, paying or sending an email? | Leave the tool out |
+| Does an argument turn adding into replacing, such as a `commentId` that makes "add a comment" change an old one? | If the service keeps the old text where a person can find it, it can stay. If not, put the argument in `unless` |
+| Does an argument change who can see the result? | Put it in `unless` |
+| Does an argument take anything at all, such as a free-form `update`? | Put it in `unless`, if everyday calls work without it |
+| Does it run other tools by name, such as `executeWrite`? | Leave the tool out. Better, don't name it in `tools` either |
+| Does it replace a whole list, such as an issue's labels? | It can stay if the old list can be found again. Say in your README that an agent can drop entries |
+
+Two things to be careful with:
+
+- **Don't go by the service's own hints.** A tool can say it isn't destructive and still write over someone's words.
+- **See it on the real service.** Change something, then look for the old value in its history. If you can't find it, neither can the person using your add-on.
+
+`unless` sees only which arguments a call gives, not what is in them, and not one that was left out. If leaving an argument out has an effect people should know about, say so in your README.
+
+With a sign-in, the check here can't read the service's tools, so compare every name in `everyday` and `unless` with the service's own `tools/list` answer. A misspelt name in `unless` never makes the tool ask.
+
+**In your README,** say which tools run without asking and what still asks. If agents read text that other people write, such as comments, say that too: it can hold words meant to steer them.
 
 ## The check tool
 
