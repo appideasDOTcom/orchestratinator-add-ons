@@ -1,0 +1,16 @@
+# A test by the maintainers. It checks nothing.
+name: other
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "test"
+  judge:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "test"
