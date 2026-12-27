@@ -64,6 +64,18 @@ Keep your working directory out of `change/`, and don't start an agent in it.
 5. **What agents will read:** each tool's description and the text it returns.
    Words that tell an agent to do something else are refused.
 6. **The view.** What it does with text from the service: no `innerHTML` of it.
+   Then the fields it asked for, against REFERENCE.md's section on each:
+   - `reads`: does what it does need the work record? The rows name people's agents
+     and computers, a guest's too, and the README has to say so. The page sends them
+     nowhere, but the view can pass them to its connector in a `call`. Follow them:
+     they may go to the sites it declares, and only if the README says what is sent.
+     If it doesn't, refuse it.
+   - `storage`: no password, key or token is ever put in it. It is plain text, and
+     it goes into the board's backups.
+   - `save`: what is in the file is what the button says. In a CSV, a name that
+     starts like a formula is made harmless.
+   - `events`: they reach the connector. Follow what it does with them, and where
+     it sends them.
 7. **A sign-in** (`server.type` is `remote`). There is no program to read. Check
    the address, the scopes against the tools, and that the README says the service
    can change its tools by itself. The check can't see the service's tools, so
@@ -73,9 +85,9 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    answer to `tools/list`, which the author has. With `--all` it prints every
    argument too: read those for point 3 above.
 8. **An update.** Read `git -C change diff origin/main...HEAD`. New sites, scopes,
-   tools and everyday tools are what people are asked about. **Nothing checks whose
-   add-on it is:** compare the pull request's author with whoever sent it before,
-   and ask the list's owner when they differ.
+   tools, everyday tools, `reads` and `events` are what people are asked about.
+   **Nothing checks whose add-on it is:** compare the pull request's author with
+   whoever sent it before, and ask the list's owner when they differ.
 
 The checks look for characters nobody can see in the manifest and in what the
 connector says of its tools, and nowhere else. This lists every character outside
