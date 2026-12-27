@@ -65,6 +65,14 @@ sentence that must come back. Take the rule out in a scratch copy and see its ro
 red. Run the unbroken suite there first: on an old Node every row is red, and that
 proves nothing.
 
+**Many rules at once:** in the scratch copy, cut the `try` block of `test.mjs` down to
+the group of rows you need, such as `manifestRows()`. A run then takes a second or
+less, where the whole suite for every rule keeps the computer busy for minutes. Run the
+whole suite once at the end.
+
+**A field that the app answers is also tried in the app,** with an add-on that uses it.
+A stand-in shows only what its author expected of the app.
+
 ## Traps
 
 - **Line endings.** `.gitattributes` keeps every file as it was committed, since an
@@ -73,6 +81,14 @@ proves nothing.
 - **Windows is not in the checks.** Both workflows run on Linux. After a change to
   paths, processes or `tar`, run the suite on Windows by hand, as an administrator
   or in Developer Mode: it makes symbolic links.
+- **Git Bash's `tar` isn't PowerShell's.** The first is GNU tar and reads `C:\...` as
+  another computer's name. Run what uses `tar` from both.
+- **Windows fills in `USERPROFILE`, `TEMP` and `PATH`** when a program is started
+  without them. To keep one from a connector in a test, pass it as `""`, but not
+  `USERPROFILE`: Node's `os.homedir()` throws when that is empty.
+- **On a Mac, `/tmp` is a link,** and a connector's limits go by real paths. Give
+  `startOf` a folder that went through `realpathSync`, or the connector can't read its
+  own file.
 - **Read a program's lines with `linesOf`, not `node:readline`,** which also ends a
   line at U+2028 and has no limit on its length. The app has a reader of its own that
   does the same job: when one changes what it does, so must the other.

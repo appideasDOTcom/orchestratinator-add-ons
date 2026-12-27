@@ -10,6 +10,11 @@ Everything an add-on can say and do. The [README](README.md) is the short way in
 - [The check tool](#the-check-tool)
 - [The view](#the-view)
 - [A view's messages](#a-views-messages)
+- [The work record](#the-work-record)
+- [Storage](#storage)
+- [Saving a file](#saving-a-file)
+- [Events](#events)
+- [For the curious](#for-the-curious)
 - [How it should look and read](#how-it-should-look-and-read)
 - [What people see](#what-people-see)
 - [What review refuses](#what-review-refuses)
@@ -75,6 +80,11 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | `user_config` | Optional | 8 settings at most. See [Settings](#settings) |
 | `server` | Optional | The connector, or a service people sign in to. See [The connector](#the-connector) and [A sign-in instead of a connector](#a-sign-in-instead-of-a-connector) |
 | `view` | Optional | The window. See [The view](#the-view) |
+| `reads` | Optional | `["work"]` lets your view read when agents worked. It needs a `view`. See [The work record](#the-work-record) |
+| `storage` | Optional | `true` lets your view keep a little data on the board. It needs a `view`. See [Storage](#storage) |
+| `events` | Optional | The events your connector hears. It needs a `server` of type `"node"`. See [Events](#events) |
+
+`reads`, `storage` and `events` came with Orchestratinator 0.20.3, so an add-on with any of them needs `"compatibility": { "orchestratinator": ">=0.20.3" }`. So does one whose view sends `save`, which has no field here. The check can't see that one, so remember it yourself.
 
 A field that isn't in this table is refused by the check, and so is a character nobody can see, such as a zero-width space.
 
@@ -140,6 +150,7 @@ A connector is a small program that gives agents tools. It speaks [MCP](https://
 
 - It can read the files in its own folder, and nothing else on the disk. Name them by `__dirname`: it isn't started in that folder.
 - It can't write a file, run a program, start a worker, load native code or use `eval`.
+- It can't signal another program: `process.kill` takes its own `process.pid`, and any other number is refused with `ERR_ACCESS_DENIED`.
 - It can use the network, and `fetch` is there. It can't connect to the computer it runs on: `localhost`, any other address of that computer, and a local socket or pipe are refused with `ERR_IP_BLOCKED` or `ERR_ACCESS_DENIED`. Other computers on the same network are fine.
 - Its environment holds only the variables `mcp_config.env` names, plus what the system gives every program (`__CF_USER_TEXT_ENCODING` on macOS, `SystemRoot` and `USERPROFILE` on Windows, where `PATH`, `TEMP` and a few others are there and empty). It has no `HOME`, no `TZ`, no proxy settings and no extra certificate authority. Someone who reaches the internet only through a company proxy can't use a connector.
 - `new RegExp`, `AbortSignal.timeout` and `fetch` with `redirect: "manual"` all work.
@@ -148,7 +159,7 @@ A connector is a small program that gives agents tools. It speaks [MCP](https://
 
 There can be 16 variables, 500 characters each. Names that change how the connector itself is run are refused: those starting with `NODE_`, `LD_`, `DYLD_`, `ELECTRON_`, `OPENSSL_` or `SSL_CERT_`.
 
-**Who starts it.** Orchestratinator starts one copy for the check tool and for your view's calls. Each agent's Claude Code starts its own.
+**Who starts it.** Orchestratinator starts a copy for the check tool, and one for a call from your view. Each agent's Claude Code starts its own. If your add-on hears [events](#events), one more copy is kept for those, and while it runs it answers your view's calls too.
 
 **What it has to answer.** `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. Answer `initialize` within 5 seconds, with the protocol version you were sent if you know it and your newest if you don't, and with `serverInfo` holding your manifest's `id` as `name` and its `version`. Answer a request you don't know, or a call for a tool you don't have, with a JSON-RPC error. Several calls can be open at once, so answer each by its id. End within 3 seconds of stdin closing: call `process.exit`, since Node waits for a request that is still open.
 
@@ -164,7 +175,7 @@ There can be 16 variables, 500 characters each. Names that change how the connec
 
 **Answer within 30 seconds.** A tool that makes several requests shares that time between them.
 
-**It keeps nothing between calls.** More than one copy runs at a time, and any copy can be stopped and started again.
+**It keeps nothing between calls.** More than one copy runs at a time, and any copy can be stopped and started again. A view can keep a little data: see [Storage](#storage).
 
 **It isn't told who is calling**: not the floor, the desk or the agent.
 
@@ -275,8 +286,8 @@ A view is shown in a sandbox:
 
 - It has no network of its own. It reaches your service through your connector's tools.
 - It loads nothing by address: no script, style sheet, font or frame. Images are `data:` only.
-- It has no cookies and no storage.
-- It can't open a window. It asks the page to open a link.
+- It has no cookies and none of the browser's storage. The board can keep [a little data](#storage) for it.
+- It can't open a window or start a download. It asks the page to open a link or [save a file](#saving-a-file).
 
 Everything it does goes through messages to the page around it.
 
@@ -289,17 +300,22 @@ Every message is an object with `orch: 1` and a `type`. Send with `window.parent
 | `type` | With | What it does |
 |---|---|---|
 | `ready` | `api: 1` | Send it first, within 10 seconds of loading. The page answers with `init` |
-| `call` | `id`, `tool`, `arguments` | Calls one of your own connector's tools. Answered by `result` with the same `id`. 4 at once at most, 30 seconds each. The floor isn't passed along: send what your tool needs as arguments |
+| `call` | `id`, `tool`, `arguments` | Calls one of your own connector's tools. Answered by `result` with the same `id`. The floor isn't passed along: send what your tool needs as arguments |
+| `read` | `id`, `what`, `from`, `to`, `floor`, `cursor` | Reads [the work record](#the-work-record). Answered by `result` |
+| `store` | `id`, `op`, `key`, `value` | Keeps, reads or deletes [a value](#storage). Answered by `result` |
+| `save` | `name`, `mime`, `text` | [Saves a file](#saving-a-file) for the person. It works only just after a press in your view, and isn't answered |
 | `open` | `url` | Opens an https link in the person's browser. It works only just after a press in your view |
+
+`call`, `read` and `store` share one limit: 4 at once, 30 seconds each. More wait their turn.
 
 **To the view**
 
 | `type` | With | When it comes |
 |---|---|---|
-| `init` | `api`, `addon`, `theme`, `colors`, `fonts`, `floor`, `floors`, `agent` | Once, after `ready` |
+| `init` | `api`, `addon`, `theme`, `colors`, `fonts`, `floor`, `floors`, `agent`, `can` | Once, after `ready` |
 | `theme` | `theme`, `colors` | When the person changes between light and dark |
 | `floor` | `floor` | When the floor picker changes |
-| `result` | `id`, `ok`, and `content` and `structured`, or `code` and `message` | The answer to a `call` |
+| `result` | `id`, `ok`, and `content` and `structured`, or `code` and `message` | The answer to a `call`, a `read` or a `store` |
 
 `init` in full:
 
@@ -312,21 +328,164 @@ Every message is an object with `orch: 1` and a `type`. Send with `window.parent
   "fonts": { "ui": "…", "mono": "…" },
   "floor": "website",
   "floors": [{ "id": "website", "name": "Website" }],
-  "agent": null
+  "agent": null,
+  "can": ["read.work", "store", "save"]
 }
 ```
 
 The names in `colors` and `fonts` stay the same. Their values can change with a release, so use them as they come. `floors` holds only the floors your add-on was added to, and is empty for scope `"board"`.
 
+`can` says what this board lets your add-on do: `read.work`, `store`, `save` and `events`. The first, second and last are there when your manifest asks for them. Orchestratinator before 0.20.3 sends no `can`, so read it as an empty list when it's missing.
+
 A `result` that worked carries the tool's own `content` and `structuredContent` (as `structured`), 1 MB at most. One that didn't carries a `code`:
 
 | `code` | Why |
 |---|---|
-| `off` | The add-on is turned off, or isn't on that floor |
+| `off` | The add-on is turned off, or isn't on that floor. After a `read` or a `store`, also when it needs a later Orchestratinator |
 | `timeout` | 30 seconds passed |
 | `refused` | Your check tool says a setting was refused |
 | `unreachable` | Your check tool says the service can't be reached |
-| `fault` | Anything else. `message` has your tool's own words |
+| `not_granted` | Your manifest doesn't have the `reads` or `storage` this needs |
+| `bad_range` | `to` is before `from`, or the two are more than 366 days apart |
+| `store_full` | The value would go over a limit under [Storage](#storage). Nothing was changed |
+| `bad_request` | Something in a `read` or a `store` is missing or not written as it has to be: a `what` or `op` that doesn't exist, a time with no hour, a key that isn't allowed, a `set` with no `value` |
+| `fault` | Anything else. After a `call`, `message` has your tool's own words |
+
+## The work record
+
+With `"reads": ["work"]`, your view can read when agents worked and when they waited for a person. [Work Sample](add-ons/work-sample) is a small add-on that does it.
+
+```js
+window.parent.postMessage({ orch: 1, type: 'read', id: '1', what: 'work',
+  from: '2026-12-20T00:00:00Z', to: '2026-12-27T00:00:00Z', floor: 'website' }, '*');
+```
+
+| Field | What it is |
+|---|---|
+| `what` | `"work"` |
+| `from`, `to` | Both needed, 366 days apart at most. Write them as `toISOString()` does, with a time and a `Z`. A date alone is refused |
+| `floor` | One floor's `id`. Without it you get every floor your add-on is on. With a view of scope `"board"` and no tools, that is every floor there is |
+| `cursor` | The `next` of the page before. Leave it out for the first page |
+
+The `result` has `structured: { rows, next }`. A page holds 1,000 rows at most. `next` is `null` on the last page. Each row is one stretch of time:
+
+| Field | What it is |
+|---|---|
+| `id` | A number that only goes up. Rows come in its order |
+| `floor`, `floor_name` | The floor |
+| `agent`, `agent_name` | The agent. Tell agents apart by `floor` and `agent` together, since two can have the same name |
+| `computer` | The name of the computer it ran on, or `null` |
+| `session` | The conversation's id, or `null` |
+| `kind` | `"working"`, or `"waiting"` while a question to a person, or an error, stands. Once it is dealt with, the agent is `working` again until its turn ends |
+| `ask` | What a `waiting` one waited for: `"permission"`, `"question"` or `"error"`. Others may come later, so allow for a word you don't know. `null` for `working`. When one wait turns into another, such as a permission into an error, a new row starts where the last one ends |
+| `start`, `end` | Times in UTC. `end` is `null` while it goes on |
+| `cut` | `true` when the board had to end it, because the computer went away or the board restarted. `end` is then the last time the computer was heard from |
+| `tokens_in`, `tokens_out` | The tokens of the turn that ended with this row, its subagents' included. `tokens_in` counts text read from the cache and written to it too |
+| `cost_usd` | What those tokens cost at list price |
+| `model` | The model's id. Several are joined with commas |
+
+- **Follow `next` to the end.** An agent in steady use makes about 60 rows a day, so a week on a busy board is several pages.
+- **Show totals, not a list.** About half of the rows are short turns that nobody typed, such as a notice from the board.
+- **A row comes whole,** also when it crosses `from` or `to`. Cut it yourself before you add up times.
+- **One agent's rows never overlap.** Several agents' rows do.
+- **It starts empty.** The board keeps the record only while an add-on that reads it is added, turned on or off. It then records every floor, but your add-on can only read the floors it is on. Rows are kept for 400 days, also after the add-on is removed. Deleting a floor deletes its rows.
+- **An add-on with `"shared_floors": false`** gets no rows of a floor that guests can reach.
+- **Many rows have no tokens, cost or model.** Only the `working` row that ends a turn has them. A turn that stopped to ask a person has earlier rows without them, and a row with `cut` has none. Nor does an agent on another computer than the one your add-on is on, a guest's included. A missing number means it wasn't reported. It doesn't mean zero, so don't show it as `0`.
+- **`cost_usd` isn't a bill.** Someone with a subscription wasn't charged that amount. Say so wherever you show it.
+- **It has no words in it:** nothing from a message, a task or a prompt.
+- **Rows can be a guest's agent.** A guest's agent on one of the person's floors is recorded like any other, with its name and its computer's. Say so in your README.
+- **Some work isn't in it:** an agent running in an editor or a terminal, and the person's own time. A subagent's work is inside its agent's row.
+
+Only your view can read it. Your connector and its tools can't.
+
+## Storage
+
+With `"storage": true`, your view can keep a small amount of data on the person's board.
+
+| `op` | With | `structured` in the `result` |
+|---|---|---|
+| `"get"` | `key` | `{ value }`, `null` when nothing is kept under that key |
+| `"set"` | `key`, `value` | `null` |
+| `"delete"` | `key` | `null` |
+| `"keys"` | | `{ keys }`, a list |
+
+| Limit | |
+|---|---|
+| Keys | 64 |
+| A key | 64 characters: lower case letters, digits, `.`, `_` and `-` |
+| A value | Anything JSON can hold, 64 KB as JSON |
+| All of it | 1 MB |
+
+A value over a limit is refused with `store_full`, never cut.
+
+- **It belongs to the add-on,** so every floor and window shares it.
+- **An update keeps it,** unless the new version leaves out `storage`. Removing the add-on deletes it, and so does replacing it with one from another place.
+- **Never keep a password, key or token in it.** It is stored as plain text and goes into the board's backups. A [sensitive setting](#settings) is the place for those. Review reads for this.
+- **Check what you read back.** An older version of your view may have written it.
+
+Your connector can't reach it.
+
+## Saving a file
+
+Your view can offer the person a file, such as a table for a spreadsheet:
+
+```js
+window.parent.postMessage({ orch: 1, type: 'save', name: 'hours.csv', mime: 'text/csv', text }, '*');
+```
+
+| Field | What it is |
+|---|---|
+| `name` | The file's name. The page takes out what a file name can't hold, and gives it the ending that goes with `mime` |
+| `mime` | `text/csv` (`.csv`), `application/json` (`.json`) or `text/plain` (`.txt`) |
+| `text` | What is in it, 4 MB at most |
+
+**Read first, then save on the press.** It works for about 5 seconds after a press in your view, so have the text ready before the button is pressed. One file a second at most. Anything else is dropped, and your view isn't told.
+
+**In a CSV, put `'` in front of a cell that starts with `=`, `+`, `-` or `@`** when the text came from somebody else, such as an agent's name. A spreadsheet can run it as a formula.
+
+There is no field for this in the manifest, and people see no line about it before they add your add-on: they press the button and choose.
+
+## Events
+
+A connector can be told when agents start and stop working. [Work Sample Events](add-ons/work-sample-events) is a small add-on that listens.
+
+```json
+"events": ["work.started", "work.ended", "ask.opened", "ask.closed"]
+```
+
+Name the ones you want:
+
+| Event | When |
+|---|---|
+| `work.started`, `work.ended` | An agent starts working, and stops |
+| `ask.opened`, `ask.closed` | An agent starts waiting for a person, and stops |
+
+Each comes as a notification on stdin. It has no `id`, so don't answer it:
+
+```json
+{ "jsonrpc": "2.0", "method": "notifications/orchestratinator/event",
+  "params": { "event": "ask.opened", "seq": 41, "at": "2026-12-27T04:00:00.000Z", "floor": "website", "agent": "…", "session": "…", "ask": "permission" } }
+```
+
+`seq` goes up by one with each event for your add-on. It starts again at 1 when the app starts, so a number lower than the last one isn't a fault. `ask` comes with `ask.opened` and `ask.closed`, and is `"permission"` or `"question"`, the same words as in the work record. `dropped` is there when events were thrown away, and says how many: more than 100 were waiting, or the copy ended before it took them.
+
+- **Events can be missed,** and none is sent twice. A gap in `seq` shows it. When something has to be right, read [the work record](#the-work-record).
+- **One copy of your connector hears them.** It is started at the first event and ended after 60 seconds without one, so what it keeps in memory goes too. While it runs, your view's calls go to it, and a call that takes longer than 30 seconds ends it. An agent's own copy hears nothing.
+- **Nothing waits for you.** A connector that is slow, or stops, holds up no agent. One that stops, or doesn't answer `initialize` and `tools/list` within 10 seconds, is started again after 5 seconds, then after longer and longer, up to 5 minutes. One that writes more than 32 MB in 10 seconds is ended.
+- **They come from agents on the computer your add-on is on.** The person's other computers, and a guest's, send none. The work record has those agents too.
+- **None come** while the add-on is off, needs a setting, had one refused or isn't answering, or from a floor that `shared_floors` keeps it off. After the app starts, they begin once your connector has passed its first check.
+- **They have no words in them:** nothing from a message, a task or a prompt.
+
+A view hears no events, and neither does an add-on with [a sign-in](#a-sign-in-instead-of-a-connector). An add-on can't send events or add new ones.
+
+## For the curious
+
+The page around your view turns two of its messages into requests to the board. Only the person whose board it is can make them. Your add-on can't: send the message.
+
+| Message | Request | Codes it can refuse with |
+|---|---|---|
+| `read` | `GET /api/addons/read` | `not_granted`, `off`, `bad_range`, `bad_request` |
+| `store` | `POST /api/addons/store` | `not_granted`, `off`, `store_full`, `bad_request` |
 
 ## How it should look and read
 
@@ -383,6 +542,8 @@ Orchestratinator writes these sentences itself. From you they take names (your a
 | `sites` | "Says it connects to example.com", or "Connects to example.com" with a sign-in |
 | A connector and no `sites` | "Doesn't say which sites it connects to" |
 | `view` | "Adds a window" |
+| `reads` | "Reads when your agents worked" |
+| `events` | "Is told when your agents start and stop working" |
 
 **When an agent wants to use a tool**
 
@@ -405,6 +566,7 @@ When your add-on comes from the list, an agent asks before it uses one of your t
 A person reads every add-on before it goes on the list. The check here can't see these, and any of them keeps an add-on off it:
 
 - **A key, or a person's words, sent anywhere you didn't name.** Every address your connector asks is under `sites`.
+- **A password, key or token kept in [storage](#storage).**
 - **Code that works around the limits a connector runs in**, whatever it is for. That includes reaching the computer it runs on in any way, changing Node's or JavaScript's own functions, and running text as code.
 - **Words that steer agents.** A tool's description and its results say what the tool does and what it found. They don't tell an agent to do anything else.
 - **Code nobody can read:** minified, or text that is decoded and then used.

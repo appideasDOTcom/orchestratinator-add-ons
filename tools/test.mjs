@@ -587,6 +587,11 @@ try {
     say(near.in, "return fetch('http://localhost:8123/').then(() => result('reached'), (err) => result(String(err.cause?.code)));");
     r = run('call.mjs', near.in, 'whoami', '--set', 'key=k');
     row('and it can\'t connect to the computer it runs on', r.code === 0 && r.out === 'ERR_IP_BLOCKED\n', saw(r));
+    // Signal 0 ends nothing: it only asks whether the program is there.
+    const reach = fresh();
+    say(reach.in, "const to = (pid) => { try { return String(process.kill(pid, 0)); } catch (err) { return err.code; } }; return result([process.pid, process.ppid, 0].map(to).join());");
+    r = run('call.mjs', reach.in, 'whoami', '--set', 'key=k');
+    row('and it can signal itself and no other program', r.code === 0 && r.out === 'true,ERR_ACCESS_DENIED,ERR_ACCESS_DENIED\n', saw(r));
 
     // A stand-in for the service, on this computer. It records what it was
     // asked for and answers a page with a title of its own.
@@ -619,6 +624,8 @@ async function manifestRows() {
   const m = (name, change, words) => [name, (d) => manifest(d, change), words];
   const key = (name, change, words) => m(name, (x) => change(x.user_config.key), words);
   const long = (n) => 'x'.repeat(n);
+  // For an app that has what 0.20.3 added.
+  const now = (name, change, words) => m(name, (x) => { x.compatibility.orchestratinator = '>=0.20.3'; change(x); }, words);
   await faulty('manifest', [
     ['not an object', (d) => writeFileSync(join(d, 'addon.json'), '[]'), 'addon.json is not a JSON object.'],
     ['not JSON', (d) => writeFileSync(join(d, 'addon.json'), '{'), 'addon.json is not JSON.'],
@@ -704,6 +711,21 @@ async function manifestRows() {
     m('a view that is not HTML', (x) => { x.view.entry_point = 'view.js'; }, 'view.entry_point does not end in .html.'),
     m('a view with no scope', (x) => { delete x.view.scope; }, 'view.scope is not "board" or "floor".'),
     m('neither a server nor a view', (x) => { delete x.server; delete x.view; }, 'The add-on has neither a server nor a view.'),
+    now('reads that is not a list', (x) => { x.reads = 'work'; }, 'reads is not a list of records.'),
+    now('an empty reads', (x) => { x.reads = []; }, 'reads is not a list of records.'),
+    now('reads of something else', (x) => { x.reads = ['work', 'messages']; }, 'A record in reads, "messages", is not "work".'),
+    now('reads with one twice', (x) => { x.reads = ['work', 'work']; }, 'reads has "work" twice.'),
+    now('reads with no view', (x) => { x.reads = ['work']; delete x.view; }, 'reads goes only with a view.'),
+    now('storage as text', (x) => { x.storage = 'true'; }, 'storage is not true or false.'),
+    now('storage with no view', (x) => { x.storage = true; delete x.view; }, 'storage goes only with a view.'),
+    now('events that are not a list', (x) => { x.events = {}; }, 'events is not a list of events.'),
+    now('an event that is not one', (x) => { x.events = ['work.paused']; }, 'An event in events, "work.paused", is not "work.started", "work.ended", "ask.opened" or "ask.closed".'),
+    now('an event twice', (x) => { x.events = ['ask.opened', 'ask.opened']; }, 'events has "ask.opened" twice.'),
+    now('events with no connector', (x) => { x.events = ['work.ended']; delete x.server; }, 'events goes only with a "node" server.'),
+    ...[['reads', ['work']], ['storage', true], ['events', ['work.ended']]].flatMap(([k, v]) => [
+      m(`${k} for an app before 0.20.3`, (x) => { x[k] = v; x.compatibility.orchestratinator = '>=0.20.2'; }, `${k} needs compatibility.orchestratinator to be ">=0.20.3" or later.`),
+      m(`${k} with no version of the app`, (x) => { x[k] = v; delete x.compatibility; }, `${k} needs compatibility.orchestratinator to be ">=0.20.3" or later.`),
+    ]),
     m('a field of a setting that is not one', (x) => { x.user_config.key.pattern = '.*'; }, 'user_config.key.pattern is not a field of manifest_version 1.'),
   ]);
   // What a manifest comes to: the environment, the setting it still needs, and what people are told.
@@ -718,6 +740,16 @@ async function manifestRows() {
   row('manifest: people are told of the program, the tools that do not ask, the site and the window', some === '[{"kind":"program"},{"kind":"tools","everyday":["whoami"],"all":false},{"kind":"site","host":"example.com"},{"kind":"window"}]', some);
   const off = says((x) => { x.server.everyday = ['whoami']; delete x.sites; }, false);
   row('manifest: and from a zip or a folder, that every tool asks, and that no site is named', off === '[{"kind":"program"},{"kind":"tools"},{"kind":"site","host":null},{"kind":"window"}]', off);
+  const grants = { reads: ['work'], storage: true, events: ['work.started', 'work.ended', 'ask.opened', 'ask.closed'] };
+  const kept = ['>=0.20.3', '>=0.21.0', '>=1.0.0'].map((orchestratinator) => validateManifest({ ...raw, ...grants, compatibility: { orchestratinator } }));
+  row('manifest: reads, storage and events are kept, for 0.20.3 and anything later', kept.every((x) => x.ok && Object.entries(grants).every(([k, v]) => JSON.stringify(x.manifest[k]) === JSON.stringify(v))), JSON.stringify(kept.map((x) => x.fault)));
+  row('manifest: storage that is false is the same as leaving it out, and needs no later app', validateManifest({ ...raw, storage: false }).manifest?.storage === undefined && validateManifest({ ...raw, storage: false }).ok, validateManifest({ ...raw, storage: false }).fault);
+  const all = fresh();
+  manifest(all.in, (x) => { Object.assign(x, grants); x.compatibility.orchestratinator = '>=0.20.3'; });
+  const none = await faultsOf(readFolder(all.in).files, { start: false });
+  row('manifest: and the list takes an add-on that has all three', none.length === 0, none.join(' | '));
+  const told = says((x) => { Object.assign(x, grants); x.compatibility.orchestratinator = '>=0.20.3'; }, false);
+  row('manifest: people are told that it reads and hears, each in a line of its own, and nothing of storage', told === '[{"kind":"program"},{"kind":"tools"},{"kind":"site","host":"example.com"},{"kind":"window"},{"kind":"reads"},{"kind":"events"}]', told);
 }
 
 /** An add-on people sign in to: no connector, and a service's own tools. */
@@ -749,6 +781,7 @@ async function signInRows() {
     m('this computer', (x) => { x.server.url = 'http://127.0.0.1:8123/mcp'; }, 'server.url is not an https address.'),
     m('an address with a user in it', (x) => { x.server.url = 'https://a:b@mcp.example.com/mcp'; }, 'server.url is not an https address.'),
     m('an address with a fragment', (x) => { x.server.url = 'https://mcp.example.com/mcp#'; }, 'server.url has a fragment in it.'),
+    m('events beside it', (x) => { x.events = ['work.ended']; x.compatibility.orchestratinator = '>=0.20.3'; }, 'events goes only with a "node" server.'),
     m('an address outside its sites', (x) => { x.server.url = 'https://mcp.example.org/mcp'; }, 'server.url is at mcp.example.org, which sites does not name.'),
     m('an address that only ends like one of them', (x) => { x.server.url = 'https://notexample.com/mcp'; }, 'server.url is at notexample.com, which sites does not name.'),
     m('no sites', (x) => { delete x.sites; }, 'sites is missing, and an add-on with a "remote" server has to name every site it goes to.'),
