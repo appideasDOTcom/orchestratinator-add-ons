@@ -348,7 +348,7 @@ A `result` that worked carries the tool's own `content` and `structuredContent` 
 | `not_granted` | Your manifest doesn't have the `reads` or `storage` this needs |
 | `bad_range` | `to` is before `from`, or the two are more than 366 days apart |
 | `store_full` | The value would go over a limit under [Storage](#storage). Nothing was changed |
-| `bad_request` | Something in a `read` or a `store` is missing or not written as it has to be: a `what` or `op` that doesn't exist, a time with no hour, a key that isn't allowed, a `set` with no `value` |
+| `bad_request` | Something in a `read` or a `store` is missing or not written as it has to be: a `what` or `op` that doesn't exist, a time with no hour or no zone, a key that isn't allowed, a `set` with no `value` |
 | `fault` | Anything else. After a `call`, `message` has your tool's own words |
 
 ## The work record
@@ -363,7 +363,7 @@ window.parent.postMessage({ orch: 1, type: 'read', id: '1', what: 'work',
 | Field | What it is |
 |---|---|
 | `what` | `"work"` |
-| `from`, `to` | Both needed, 366 days apart at most. Write them as `toISOString()` does, with a time and a `Z`. A date alone is refused |
+| `from`, `to` | Both needed, 366 days apart at most. Write them as `toISOString()` does, with a time and a `Z`. A date alone is refused, and so is a time with no zone |
 | `floor` | One floor's `id`. Without it you get every floor your add-on is on. With a view of scope `"board"` and no tools, that is every floor there is |
 | `cursor` | The `next` of the page before. Leave it out for the first page |
 
@@ -379,7 +379,7 @@ The `result` has `structured: { rows, next }`. A page holds 1,000 rows at most. 
 | `kind` | `"working"`, or `"waiting"` while a question to a person, or an error, stands. Once it is dealt with, the agent is `working` again until its turn ends |
 | `ask` | What a `waiting` one waited for: `"permission"`, `"question"` or `"error"`. Others may come later, so allow for a word you don't know. `null` for `working`. When one wait turns into another, such as a permission into an error, a new row starts where the last one ends |
 | `start`, `end` | Times in UTC. `end` is `null` while it goes on |
-| `cut` | `true` when the board had to end it, because the computer went away or the board restarted. `end` is then the last time the computer was heard from |
+| `cut` | `true` when the board had to end it: the computer went away, the board restarted or was restored from a backup, or the last add-on that reads the record was removed. `end` is then the last time the computer was heard from |
 | `tokens_in`, `tokens_out` | The tokens of the turn that ended with this row, its subagents' included. `tokens_in` counts text read from the cache and written to it too |
 | `cost_usd` | What those tokens cost at list price |
 | `model` | The model's id. Several are joined with commas |
@@ -404,7 +404,7 @@ With `"storage": true`, your view can keep a small amount of data on the person'
 
 | `op` | With | `structured` in the `result` |
 |---|---|---|
-| `"get"` | `key` | `{ value }`, `null` when nothing is kept under that key |
+| `"get"` | `key` | `{ value }`. `value` is `null` when nothing is kept under that key, or when what you kept is `null` |
 | `"set"` | `key`, `value` | `null` |
 | `"delete"` | `key` | `null` |
 | `"keys"` | | `{ keys }`, a list |
@@ -435,7 +435,7 @@ window.parent.postMessage({ orch: 1, type: 'save', name: 'hours.csv', mime: 'tex
 
 | Field | What it is |
 |---|---|
-| `name` | The file's name. The page takes out what a file name can't hold, and gives it the ending that goes with `mime` |
+| `name` | The file's name. The page takes out what a file name can't hold, cuts it at 120 bytes, and gives it the ending that goes with `mime` |
 | `mime` | `text/csv` (`.csv`), `application/json` (`.json`) or `text/plain` (`.txt`) |
 | `text` | What is in it, 4 MB at most |
 
@@ -467,7 +467,7 @@ Each comes as a notification on stdin. It has no `id`, so don't answer it:
   "params": { "event": "ask.opened", "seq": 41, "at": "2026-12-27T04:00:00.000Z", "floor": "website", "agent": "…", "session": "…", "ask": "permission" } }
 ```
 
-`seq` goes up by one with each event for your add-on. It starts again at 1 when the app starts, so a number lower than the last one isn't a fault. `ask` comes with `ask.opened` and `ask.closed`, and is `"permission"` or `"question"`, the same words as in the work record. `dropped` is there when events were thrown away, and says how many: more than 100 were waiting, or the copy ended before it took them.
+`seq` goes up by one with each event for your add-on. It starts again at 1 when the app starts, or when your add-on is removed and added again, so a number lower than the last one isn't a fault. `ask` comes with `ask.opened` and `ask.closed`, and is `"permission"` or `"question"`, the same words as in the work record. `dropped` is there when events were thrown away, and says how many: more than 100 were waiting, or the copy ended before it took them.
 
 - **Events can be missed,** and none is sent twice. A gap in `seq` shows it. When something has to be right, read [the work record](#the-work-record).
 - **One copy of your connector hears them.** It is started at the first event and ended after 60 seconds without one, so what it keeps in memory goes too. While it runs, your view's calls go to it, and a call that takes longer than 30 seconds ends it. An agent's own copy hears nothing.
@@ -567,6 +567,7 @@ A person reads every add-on before it goes on the list. The check here can't see
 
 - **A key, or a person's words, sent anywhere you didn't name.** Every address your connector asks is under `sites`.
 - **A password, key or token kept in [storage](#storage).**
+- **Rows of [the work record](#the-work-record) sent to a service**, when the README doesn't say what is sent.
 - **Code that works around the limits a connector runs in**, whatever it is for. That includes reaching the computer it runs on in any way, changing Node's or JavaScript's own functions, and running text as code.
 - **Words that steer agents.** A tool's description and its results say what the tool does and what it found. They don't tell an agent to do anything else.
 - **Code nobody can read:** minified, or text that is decoded and then used.

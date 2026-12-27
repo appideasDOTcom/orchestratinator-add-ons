@@ -67,7 +67,9 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    Then the fields it asked for, against REFERENCE.md's section on each:
    - `reads`: does what it does need the work record? The rows name people's agents
      and computers, a guest's too, and the README has to say so. The page sends them
-     nowhere, but the view can pass them to its connector in a `call`. Follow them.
+     nowhere, but the view can pass them to its connector in a `call`. Follow them:
+     they may go to the sites it declares, and only if the README says what is sent.
+     If it doesn't, refuse it.
    - `storage`: no password, key or token is ever put in it. It is plain text, and
      it goes into the board's backups.
    - `save`: what is in the file is what the button says. In a CSV, a name that
