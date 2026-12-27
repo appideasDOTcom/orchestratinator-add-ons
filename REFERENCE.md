@@ -353,7 +353,7 @@ A `result` that worked carries the tool's own `content` and `structuredContent` 
 
 ## The work record
 
-With `"reads": ["work"]`, your view can read when agents worked and when they waited for a person. [Work Sample](add-ons/work-sample) is a small add-on that does it.
+With `"reads": ["work"]`, your view can read when agents worked and when they waited for a person.
 
 ```js
 window.parent.postMessage({ orch: 1, type: 'read', id: '1', what: 'work',
@@ -447,7 +447,7 @@ There is no field for this in the manifest, and people see no line about it befo
 
 ## Events
 
-A connector can be told when agents start and stop working. [Work Sample Events](add-ons/work-sample-events) is a small add-on that listens.
+A connector can be told when agents start and stop working.
 
 ```json
 "events": ["work.started", "work.ended", "ask.opened", "ask.closed"]
