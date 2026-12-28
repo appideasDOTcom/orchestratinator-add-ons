@@ -506,6 +506,37 @@
     {
       "manifest": {
         "manifest_version": 1,
+        "id": "time-log",
+        "name": "Time Log",
+        "version": "1.2.0",
+        "description": "See how much agent time to bill each client: hours worked and waited, tokens used, and a CSV file for your invoice.",
+        "author": {
+          "name": "dotcomjungle",
+          "url": "https://www.dotcomjungle.com"
+        },
+        "license": "MIT",
+        "icon": "icon.svg",
+        "view": {
+          "entry_point": "view.html",
+          "scope": "board"
+        },
+        "reads": [
+          "work"
+        ],
+        "storage": true,
+        "compatibility": {
+          "orchestratinator": ">=0.20.5"
+        }
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"24\" height=\"24\" fill=\"#0C4E80\"/><circle cx=\"12\" cy=\"12\" r=\"7\" stroke=\"#fff\"/><path d=\"M12 8v4l2.8 1.8\" stroke=\"#F7943F\"/></svg>\n",
+      "path": "add-ons/time-log",
+      "archive": "time-log-1.2.0.tgz",
+      "size": 18600,
+      "sha256": "ca69dc4e0407d01c8afdf089de251330da406b0a242a05ee66c8fb110907fb55"
+    },
+    {
+      "manifest": {
+        "manifest_version": 1,
         "id": "trello",
         "name": "Trello",
         "version": "1.1.1",
