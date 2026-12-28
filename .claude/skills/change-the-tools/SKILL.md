@@ -93,7 +93,8 @@ goes under "What review refuses" too, and into the `review-a-submission` skill.
 Rows in `test.mjs` break one rule in a copy of the template and look for the
 sentence that must come back. Take the rule out in a scratch copy and see its row go
 red. Run the unbroken suite there first: on an old Node every row is red, and that
-proves nothing.
+proves nothing. Copy `.gitattributes` and the files at the root too: without them the
+suite stops early, exits 1 and prints no `FAIL`, which isn't a red row either.
 
 **Many rules at once:** in the scratch copy, cut the `try` block of `test.mjs` down to
 the group of rows you need, such as `manifestRows()`. A run then takes a second or
@@ -108,6 +109,9 @@ A stand-in shows only what its author expected of the app.
 - **Line endings.** `.gitattributes` keeps every file as it was committed, since an
   archive holds the exact bytes. Try a change to it, or to how files are read, as
   Git for Windows would: `GIT_CONFIG_GLOBAL=<a file that sets core.autocrlf to true>`.
+- **A browser row waits for an answer, never for a time.** With Chrome's
+  `--virtual-time-budget` it failed in 6 runs of 8. Its page now reports to a small
+  server in the test. After a change to it, run it alone 8 times or more.
 - **Windows is not in the checks.** Both workflows run on Linux. After a change to
   paths, processes or `tar`, run the suite on Windows by hand, as an administrator
   or in Developer Mode: it makes symbolic links.
