@@ -68,7 +68,9 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    WebRTC, `prerender`, `preconnect`, `dns-prefetch` and speculation rules, but
    not a word that is put together while the view runs. Look at every element,
    attribute and property whose name isn't written out.
-   Then the fields it asked for, against REFERENCE.md's section on each:
+   Then the fields it asked for, against REFERENCE.md's section on each. With any of
+   them, or `save`, `compatibility` has to say `>=0.20.5` or later: the check lets
+   `>=0.20.3` through.
    - `reads`: does what it does need the work record? The rows name people's agents
      and computers, a guest's too, and the README has to say so. The page sends them
      nowhere, but the view can pass them to its connector in a `call`. Follow them:

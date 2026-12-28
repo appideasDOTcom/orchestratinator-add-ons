@@ -28,6 +28,7 @@ const template = resolve(tools, '..', 'template');
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'addon-tools-test-')));
 let failed = 0;
 let rows = 0;
+let notRun = 0;
 
 function row(name, ok, seen) {
   rows += 1;
@@ -489,6 +490,10 @@ try {
     device.write('a/con.js\0', 0, 'latin1');
     resum(device);
     unpack('a file named for a device of Windows', gzipSync(device), 'is not a name a file in an add-on can have');
+    const dot = Buffer.from(gunzip(good));
+    dot.write('a/a.js.\0', 0, 'latin1');
+    resum(dot);
+    unpack('a file whose name ends in a dot, which Windows drops', gzipSync(dot), 'is not a name a file in an add-on can have');
     const twice = gunzip(good);
     const bad = Buffer.from(gunzip(good));
     bad.write('b', 0, 'latin1');
@@ -641,6 +646,7 @@ async function manifestRows() {
     m('another manifest_version', (x) => { x.manifest_version = 2; }, 'manifest_version is not 1.'),
     m('no id', (x) => { delete x.id; }, 'id is missing.'),
     m('the app\'s own id', (x) => { x.id = 'orchestratinator'; }, 'id cannot be "orchestratinator".'),
+    ...['con', 'nul', 'com1', 'lpt9'].map((id) => m(`an id that is a device of Windows, ${id}`, (x) => { x.id = id; }, 'id is a name Windows keeps for a device.')),
     m('no name', (x) => { delete x.name; }, 'name is missing.'),
     m('a name that is not text', (x) => { x.name = 7; }, 'name is not text.'),
     m('an empty name', (x) => { x.name = ' '; }, 'name is empty.'),
@@ -739,9 +745,16 @@ async function manifestRows() {
     ]),
     m('a field of a setting that is not one', (x) => { x.user_config.key.pattern = '.*'; }, 'user_config.key.pattern is not a field of manifest_version 1.'),
   ]);
+  // The app's rule and the list's both find this one, and the author reads it once.
+  const hidden = fresh();
+  manifest(hidden.in, (x) => { x.name = 'Ji\u200bra'; });
+  const once = await faultsOf(readFolder(hidden.in).files, { start: false });
+  row('manifest: a hidden character is one sentence, not two', once.length === 1, once.join(' | '));
   // What a manifest comes to: the environment, the setting it still needs, and what people are told.
   const raw = JSON.parse(readFileSync(join(template, 'addon.json'), 'utf8'));
   const good = validateManifest(raw).manifest;
+  const near = ['console', 'com10', 'aux-in', 'null'].map((id) => validateManifest({ ...raw, id }));
+  row('manifest: an id that only starts like a device of Windows is kept', near.every((x) => x.ok), JSON.stringify(near.map((x) => x.fault)));
   row('manifest: a variable is a setting\'s value, else its default, and an empty one is not set', JSON.stringify([envOf(good, { key: 'k' }), envOf(good, {})]) === '[{"SAMPLE_GREETING":"Hello","SAMPLE_KEY":"k"},{"SAMPLE_GREETING":"Hello"}]', JSON.stringify(envOf(good, {})));
   row('manifest: the required setting with no value is the one it needs', needsOf(good, []) === 'key' && needsOf(good, ['key']) === null, needsOf(good, []));
   const shared = [false, true, undefined].map((v) => validateManifest({ ...raw, shared_floors: v }).manifest);
@@ -927,7 +940,7 @@ async function windowRow() {
   const browser = places.find((p) => existsSync(p));
   if (!browser) {
     if (process.env.CI) row(name, false, `no browser at ${places.slice(0, 4).join(', ')}`);
-    else console.log(`NOT RUN: ${name}. There is no Chrome here. CHROME=<its path> names one.`);
+    else { notRun += 1; console.log(`NOT RUN: ${name}. There is no Chrome here. CHROME=<its path> names one.`); }
     return;
   }
   const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:">';
@@ -994,5 +1007,5 @@ function packTgzLoose(mb) {
   return packTgz([{ name: 'a.js', data: Buffer.alloc(mb * 1024 * 1024, 0x61) }], 'a');
 }
 
-console.log(failed ? `\nFAIL: ${failed} of ${rows} rows` : `\nall green: ${rows} rows`);
+console.log(`\n${failed ? `FAIL: ${failed} of ${rows} rows` : `all green: ${rows} rows`}${notRun ? `, and ${notRun} NOT RUN` : ''}`);
 process.exit(failed ? 1 : 0);

@@ -30,7 +30,7 @@ Everything an add-on can say and do. The [README](README.md) is the short way in
 | `icon.svg` | Optional | One SVG with `xmlns="http://www.w3.org/2000/svg"` and view box `0 0 24 24`, 20 KB at most, with no text, script, image, style sheet or link |
 | `README.md`, `LICENSE` | To share it | 100 KB each at most. `LICENSE` holds the text of the license `addon.json` names. Not needed to add a folder on your own computer |
 
-A file's name is letters, digits, `.`, `_` and `-`, 64 characters at most, and not a name Windows keeps for a device, such as `con.js` or `nul.html`. Save `addon.json` as UTF-8 without a byte order mark.
+A file's name is letters, digits, `.`, `_` and `-`, 64 characters at most. It doesn't end in a dot, and it isn't a name Windows keeps for a device, such as `con.js` or `nul.html`. Save `addon.json` as UTF-8 without a byte order mark.
 
 Only the files the manifest names are read and copied: `addon.json`, the connector, the view and the icon. Anything else in the folder is ignored, so the folder can be a repository's root. It also means a connector can't read a data file you keep beside it: put the data in the connector.
 
@@ -67,7 +67,7 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | Field | Needed | What it is |
 |---|---|---|
 | `manifest_version` | Required | `1` |
-| `id` | Required | Lower case letters, digits and hyphens, starting with a letter, 24 at most. Not `orchestratinator`. Adding a zip or a folder whose id is already added replaces that add-on |
+| `id` | Required | Lower case letters, digits and hyphens, starting with a letter, 24 at most. Not `orchestratinator`, and not a name Windows keeps for a device: `con`, `prn`, `aux`, `nul`, `com0` to `com9` or `lpt0` to `lpt9`. Adding a zip or a folder whose id is already added replaces that add-on |
 | `name` | Required | 40 characters at most. Two add-ons on one board cannot share a name, so two on the list can't either |
 | `version` | Required | Three numbers, `1.2.3` |
 | `description` | Required | One sentence, 160 characters at most |
@@ -84,9 +84,11 @@ A build step is fine. The built file is the one the manifest names, so it's the 
 | `storage` | Optional | `true` lets your view keep a little data on the board. It needs a `view`. See [Storage](#storage) |
 | `events` | Optional | The events your connector hears. It needs a `server` of type `"node"`. See [Events](#events) |
 
-`reads`, `storage` and `events` came with Orchestratinator 0.20.3, so an add-on with any of them needs `"compatibility": { "orchestratinator": ">=0.20.3" }`. So does one whose view sends `save`, which has no field here. The check can't see that one, so remember it yourself.
+An add-on with `reads`, `storage` or `events`, or whose view sends `save`, needs `"compatibility": { "orchestratinator": ">=0.20.5" }`. The check takes `>=0.20.3` too, the version they came with, but don't write that: 0.20.3 does some of what this page says another way. For one, it counts the time a computer slept as work. `save` has no field here and the check can't see it, so remember that one yourself.
 
 A field that isn't in this table is refused by the check. So is a character nobody can see, such as a zero-width space, in any of your files. When your code needs one, write it as an escape: `\u200b`.
+
+A new rule doesn't stop an add-on that somebody already has: it keeps working under the rules it was added with. An update, or adding it again, goes by today's rules.
 
 Field names follow the [MCP Bundle manifest](https://github.com/modelcontextprotocol/mcpb) wherever the two overlap.
 
@@ -394,6 +396,7 @@ The `result` has `structured: { rows, next }`. A page holds 1,000 rows at most. 
 - **Time a computer slept isn't in it.** After 90 seconds or more away, the row ends with `cut` when the computer was last heard from, and a new one starts when it is back.
 - **An add-on with `"shared_floors": false`** gets no rows of a floor that guests can reach.
 - **Many rows have no tokens, cost or model.** A turn's numbers are on its last `working` row. A turn that stopped to ask a person has earlier rows without them, and a row with `cut` has them only when the turn ended without working on. They never come from an agent on another computer than the one your add-on is on, a guest's included. A missing number means it wasn't reported. It doesn't mean zero, so don't show it as `0`. A row's `end` can equal its `start`, and it can still carry a turn's tokens, so don't skip it.
+- **A short turn's tokens can be there twice** while the computer your add-on is on still runs 0.20.3 and the board runs a later version. It happens only when the connection between them fails as the turn ends.
 - **`cost_usd` isn't a bill.** Someone with a subscription wasn't charged that amount. Say so wherever you show it.
 - **It has no words in it:** nothing from a message, a task or a prompt.
 - **Rows can be a guest's agent.** A guest's agent on one of the person's floors is recorded like any other, with its name and its computer's. Say so in your README.

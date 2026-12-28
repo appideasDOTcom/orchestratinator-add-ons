@@ -26,5 +26,5 @@ True of commit `8d9a339`, merged to `main` as `8105e04` by pull request 9.
 
 1. The suite was not run on Windows with these tools.
 2. Nothing in this repository's checks compares the three copied tools with the app's. They were the same on this day.
-3. REFERENCE.md doesn't say yet that restoring a backup replaces what storage held, that a wait on an error has no event, or that the page answers `fault` at once when more than 100 messages wait.
-4. For a computer that was removed from the board, `computer` in the work record holds an internal id and not a name. The app settles that first.
+3. REFERENCE.md doesn't say yet that restoring a backup replaces what storage held, that a wait on an error has no event, or that the page answers `fault` at once when more than 100 messages wait. Closed by [0.20.5](release-0.20.5.md): it says all three.
+4. For a computer that was removed from the board, `computer` in the work record holds an internal id and not a name. Closed by the app in 0.20.5: it is the name, or `null`.
