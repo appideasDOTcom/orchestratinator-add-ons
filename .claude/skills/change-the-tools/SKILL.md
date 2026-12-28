@@ -49,12 +49,15 @@ A rule goes in one place, where every tool reads it: `addon.mjs` for this list's
 | Anything in `tools/` or `template/` | `node tools/test.mjs`, then `node tools/check.mjs` |
 | `template/` | Also finish a copy of it and take that through `validate`, `pack` and `check` in a scratch clone, as below. An unfinished copy is refused on purpose |
 | REFERENCE.md alone | `node tools/test.mjs`, and read "A change to REFERENCE.md alone" below |
-| `template/view.html` | Also open it in Orchestratinator, in light and dark. The suite reads its text and never draws it |
+| `template/view.html` | Also open it in Orchestratinator, in light and dark. The suite opens it in Chrome and presses its button, and never looks at it |
 | `featured.json` | `node tools/build-index.mjs`, then `node tools/check.mjs` |
 | `.github/workflows/judge.yml` or `check.mjs` | Its steps by hand on a scratch pull request. That `main`'s copy is the one that runs can only be seen on GitHub |
 
 `pack.mjs`, `build-index.mjs` and `check.mjs` work on another clone with
 `--root <folder>`. Try things there and not in this one.
+
+The suite's browser row needs Chrome, Chromium or Edge, or `CHROME=<path>` to one. Without
+one it says NOT RUN, and on GitHub it fails.
 
 The suite works in a temporary folder and only reads this repository, so it can run
 beside the check. Read the exit code itself: after `| tail` it is `tail`'s.

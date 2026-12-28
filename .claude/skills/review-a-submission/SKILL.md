@@ -64,6 +64,10 @@ Keep your working directory out of `change/`, and don't start an agent in it.
 5. **What agents will read:** each tool's description and the text it returns.
    Words that tell an agent to do something else are refused.
 6. **The view.** What it does with text from the service: no `innerHTML` of it.
+   The browser can't close every way out of it. The check refuses the words for
+   WebRTC, `prerender`, `preconnect`, `dns-prefetch` and speculation rules, but
+   not a word that is put together while the view runs. Look at every element,
+   attribute and property whose name isn't written out.
    Then the fields it asked for, against REFERENCE.md's section on each:
    - `reads`: does what it does need the work record? The rows name people's agents
      and computers, a guest's too, and the README has to say so. The page sends them
@@ -86,12 +90,14 @@ Keep your working directory out of `change/`, and don't start an agent in it.
    argument too: read those for point 3 above.
 8. **An update.** Read `git -C change diff origin/main...HEAD`. New sites, scopes,
    tools, everyday tools, `reads` and `events` are what people are asked about.
-   **Nothing checks whose add-on it is:** compare the pull request's author with
-   whoever sent it before, and ask the list's owner when they differ.
+   **Nothing checks whose add-on it is.** With `--base`, the check names who sent
+   the last version and its commit. That name is only what they typed, so open the
+   commit on GitHub, compare its account with the pull request's author, and ask
+   the list's owner when they differ.
 
-The checks look for characters nobody can see in the manifest and in what the
-connector says of its tools, and nowhere else. This lists every character outside
-plain ASCII in the other files too. Accents and dashes are fine. Look up any you
+The checks refuse the characters nobody can see that they know, in every file. A
+letter that only looks like another one gets past them. This lists every character
+outside plain ASCII. Accents and dashes are fine. Look up any you
 can't see on the page:
 
 ```sh
