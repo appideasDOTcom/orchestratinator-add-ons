@@ -88,6 +88,9 @@ No check reads whether a sentence is true. Read each one against the app's own c
 and say which you ran and which you only read. A rule that an add-on can be refused for
 goes under "What review refuses" too, and into the `review-a-submission` skill.
 
+When it describes something that only a newer app does, raise the version it tells
+authors to ask for as well.
+
 ## A new rule needs a row that can fail
 
 Rows in `test.mjs` break one rule in a copy of the template and look for the
@@ -100,6 +103,9 @@ suite stops early, exits 1 and prints no `FAIL`, which isn't a red row either.
 the group of rows you need, such as `manifestRows()`. A run then takes a second or
 less, where the whole suite for every rule keeps the computer busy for minutes. Run the
 whole suite once at the end.
+
+**A rule that refuses more than before:** ask `main`'s `faultsOf` and yours about the
+same made-up add-ons, and list in `docs/release-<version>.md` what only yours refuses.
 
 **A field that the app answers is also tried in the app,** with an add-on that uses it.
 A stand-in shows only what its author expected of the app.
