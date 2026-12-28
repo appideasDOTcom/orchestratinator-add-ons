@@ -28,6 +28,7 @@ const template = resolve(tools, '..', 'template');
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'addon-tools-test-')));
 let failed = 0;
 let rows = 0;
+let notRun = 0;
 
 function row(name, ok, seen) {
   rows += 1;
@@ -212,6 +213,7 @@ try {
   await manifestRows();
   await signInRows();
   await fileRows();
+  await windowRow();
 
   // The sizes: a connector and a view of 4 MB each, packed with the rest and read back.
   {
@@ -362,6 +364,7 @@ try {
     run('pack.mjs', w.in, '--root', w.root);
     commit('notes 1.0.0');
     const first = based();
+    row('a new add-on is said to be new', first.out.includes('This adds a new add-on, add-ons/notes.\n'), `${first.code} ${first.err}${first.out}`);
     row('a pull request that adds one add-on passes, with nothing said against it', first.code === 0 && first.err === '', `${first.code} ${first.err}${first.out}`);
     writeFileSync(join(w.root, 'tools', 'a.mjs'), '2\n');
     commit('and a tool');
@@ -388,6 +391,7 @@ try {
     commit('notes 1.0.1');
     const later = based();
     row('a later version passes', later.code === 0, `${later.code} ${later.err}${later.out}`);
+    row('and is told who sent the last one, and in which commit', later.out.includes(`This changes add-ons/notes. Its last version, 1.0.0, was sent by "test" in commit ${git('log', '-1', '--format=%h', 'main', '--', 'add-ons/notes/release.json').trim()}. This has to come from the same account.\n`), later.out);
     const kept = readFileSync(join(w.addon, 'release.json'));
     const bad = ['{', 'null'].map((text) => {
       writeFileSync(join(w.addon, 'release.json'), text);
@@ -410,6 +414,7 @@ try {
     commit('and featured');
     const own = based();
     row('one that changes featured.json and index.json alone passes: it is the owner\'s, and is seen for what it is', own.code === 0, `${own.code} ${own.err}${own.out}`);
+    row('and is told that nothing here has judged it', own.out.includes('This changes no add-on, and nothing here has judged what it does change: featured.json. A person has to read it.\n'), own.out);
     const plain = run('check.mjs', '--root', w.root);
     row('and the same change passes the check that runs on the main branch', plain.code === 0, `${plain.code} ${plain.err}${plain.out}`);
     writeFileSync(join(w.root, 'featured.json'), '{ "featured": ["second"] }\n');
@@ -424,7 +429,7 @@ try {
     run('build-index.mjs', '--root', w.root);
     commit('without notes');
     const gone = based();
-    row('one that only takes an add-on off the list is refused', gone.code === 1 && gone.err.trim() === "This takes add-ons/notes off the list. Only the list's owner does that.", `${gone.code} ${gone.err}${gone.out}`);
+    row('one that only takes an add-on off the list is refused', gone.code === 1 && gone.err.trim() === "This takes add-ons/notes off the list. Only the list's owner does that, on the main branch, so a pull request that does is always refused.", `${gone.code} ${gone.err}${gone.out}`);
     // A moved file is named by its new place alone, unless git is told otherwise.
     git('checkout', '-q', 'main');
     git('checkout', '-q', '-b', 'fifth');
@@ -481,6 +486,14 @@ try {
     climbing.write('a/../a.js\0', 0, 'latin1');
     resum(climbing);
     unpack('a name that climbs out of the folder', gzipSync(climbing), 'is not a name a file in an add-on can have');
+    const device = Buffer.from(gunzip(packTgz([{ name: 'abc.js', data: Buffer.from('1\n') }], 'a')));
+    device.write('a/con.js\0', 0, 'latin1');
+    resum(device);
+    unpack('a file named for a device of Windows', gzipSync(device), 'is not a name a file in an add-on can have');
+    const dot = Buffer.from(gunzip(good));
+    dot.write('a/a.js.\0', 0, 'latin1');
+    resum(dot);
+    unpack('a file whose name ends in a dot, which Windows drops', gzipSync(dot), 'is not a name a file in an add-on can have');
     const twice = gunzip(good);
     const bad = Buffer.from(gunzip(good));
     bad.write('b', 0, 'latin1');
@@ -633,6 +646,7 @@ async function manifestRows() {
     m('another manifest_version', (x) => { x.manifest_version = 2; }, 'manifest_version is not 1.'),
     m('no id', (x) => { delete x.id; }, 'id is missing.'),
     m('the app\'s own id', (x) => { x.id = 'orchestratinator'; }, 'id cannot be "orchestratinator".'),
+    ...['con', 'nul', 'com1', 'lpt9'].map((id) => m(`an id that is a device of Windows, ${id}`, (x) => { x.id = id; }, 'id is a name Windows keeps for a device.')),
     m('no name', (x) => { delete x.name; }, 'name is missing.'),
     m('a name that is not text', (x) => { x.name = 7; }, 'name is not text.'),
     m('an empty name', (x) => { x.name = ' '; }, 'name is empty.'),
@@ -640,6 +654,7 @@ async function manifestRows() {
     m('a name with a character nobody can see', (x) => { x.name = 'Ji\u200bra'; }, "name has a character in it that can't be seen (U+200B)."),
     m('a joiner in a name with nothing to join', (x) => { x.name = 'Ji\u200cra'; }, "name has a character in it that can't be seen (U+200C)."),
     m('a name that turns the text round', (x) => { x.name = 'Notes\u202e'; }, "name has a character in it that can't be seen (U+202E)."),
+    m('a filler nobody can see, which the app alone looks for', (x) => { x.name = 'Notes\u3164'; }, 'name has a hidden character in it.'),
     m('a hidden character in a setting', (x) => { x.user_config.key.title = 'K\u{e0041}ey'; }, "user_config.key.title has a character in it that can't be seen (U+E0041)."),
     m('a version of two numbers', (x) => { x.version = '1.0'; }, 'version is not three numbers'),
     m('a long description', (x) => { x.description = long(161); }, 'description is longer than 160 characters.'),
@@ -688,6 +703,8 @@ async function manifestRows() {
     m('a server of another type', (x) => { x.server.type = 'python'; }, 'server.type is not "node" or "remote".'),
     m('no connector named', (x) => { delete x.server.entry_point; }, 'server.entry_point is missing.'),
     ...['../connector.js', 'a/connector.js', 'a..js', '.connector.js', `${long(62)}.js`].map((name) => m(`a connector named ${name.slice(0, 20)}`, (x) => { x.server.entry_point = name; }, "server.entry_point is not the name of a file in the add-on's own folder.")),
+    ...['con.js', 'NUL.js', 'com1.min.js'].map((name) => m(`a connector named for a device of Windows, ${name}`, (x) => { x.server.entry_point = name; }, 'server.entry_point is not the name of a file')),
+    m('a view named for one', (x) => { x.view.entry_point = 'aux.html'; }, 'view.entry_point is not the name of a file'),
     m('a connector that is not JavaScript', (x) => { x.server.entry_point = 'connector.sh'; }, 'server.entry_point does not end in .js, .cjs or .mjs.'),
     m('mcp_config that is not an object', (x) => { x.server.mcp_config = []; }, 'server.mcp_config is not an object.'),
     m('an environment that is not an object', (x) => { x.server.mcp_config.env = []; }, 'server.mcp_config.env is not an object.'),
@@ -728,9 +745,16 @@ async function manifestRows() {
     ]),
     m('a field of a setting that is not one', (x) => { x.user_config.key.pattern = '.*'; }, 'user_config.key.pattern is not a field of manifest_version 1.'),
   ]);
+  // The app's rule and the list's both find this one, and the author reads it once.
+  const hidden = fresh();
+  manifest(hidden.in, (x) => { x.name = 'Ji\u200bra'; });
+  const once = await faultsOf(readFolder(hidden.in).files, { start: false });
+  row('manifest: a hidden character is one sentence, not two', once.length === 1, once.join(' | '));
   // What a manifest comes to: the environment, the setting it still needs, and what people are told.
   const raw = JSON.parse(readFileSync(join(template, 'addon.json'), 'utf8'));
   const good = validateManifest(raw).manifest;
+  const near = ['console', 'com10', 'aux-in', 'null'].map((id) => validateManifest({ ...raw, id }));
+  row('manifest: an id that only starts like a device of Windows is kept', near.every((x) => x.ok), JSON.stringify(near.map((x) => x.fault)));
   row('manifest: a variable is a setting\'s value, else its default, and an empty one is not set', JSON.stringify([envOf(good, { key: 'k' }), envOf(good, {})]) === '[{"SAMPLE_GREETING":"Hello","SAMPLE_KEY":"k"},{"SAMPLE_GREETING":"Hello"}]', JSON.stringify(envOf(good, {})));
   row('manifest: the required setting with no value is the one it needs', needsOf(good, []) === 'key' && needsOf(good, ['key']) === null, needsOf(good, []));
   const shared = [false, true, undefined].map((v) => validateManifest({ ...raw, shared_floors: v }).manifest);
@@ -824,6 +848,16 @@ async function fileRows() {
     view('a view with an @import', '<style>@import "a.css";</style>', 'view.html has an @import.'),
     view('a view with a style that loads by address', '<style>p { background: url(https://example.com/a.png) }</style>', 'view.html has something it loads or sends to by address.'),
     view('a view that loads from a host with no "https:"', '<img src=//example.com/a.png>', 'view.html has something it loads or sends to by address.'),
+    // The ways out that the frame does not close, each as a script would make it: no other rule sees these.
+    view('a view with WebRTC', '<script>new RTCPeerConnection();</script>', 'view.html has RTCPeerConnection (WebRTC) in it'),
+    view('a view with WebRTC under its older name', '<script>new webkitRTCPeerConnection({});</script>', 'view.html has RTCPeerConnection (WebRTC) in it'),
+    ...['prerender', 'preconnect', 'dns-prefetch'].map((rel) => view(`a view with a ${rel} link`, `<script>Object.assign(document.createElement('link'), { rel: '${rel}' });</script>`, `view.html has "${rel}" in it`)),
+    view('a view with speculation rules', '<script type="speculationrules">{}</script>', 'view.html has "speculationrules" in it'),
+    // What nobody can see, in each file a person or an agent reads.
+    ['a hidden character in README.md', (d) => edit(join(d, 'README.md'), (t) => `${t}\nNo\u200btes.\n`), "README.md has a character in it that can't be seen (U+200B), on line 5."],
+    ['one that turns the text round, in a connector', (d) => edit(join(d, 'connector.js'), (t) => t.replace("'use strict';", "'use strict';\n// \u202e")), "connector.js has a character in it that can't be seen (U+202E), on line"],
+    view('a hidden character in a view', '<p>No\u2060tes</p>', "view.html has a character in it that can't be seen (U+2060), on line"),
+    ['a hidden character in LICENSE', (d) => edit(join(d, 'LICENSE'), (t) => `${t}\u{e0041}\n`), "LICENSE has a character in it that can't be seen (U+E0041), on line"],
   ]);
   const passes = async (name, change) => {
     const w = fresh();
@@ -836,6 +870,8 @@ async function fileRows() {
   await passes('an emoji made of several, in a name', (d) => manifest(d, (m) => { m.name = 'Team \u{1f469}\u{1f3fd}\u200d\u{1f4bb} notes'; }));
   await passes('a joiner in a Persian name', (d) => manifest(d, (m) => { m.name = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'; }));
   await passes('a joiner in a Hindi name', (d) => manifest(d, (m) => { m.name = '\u0915\u094d\u200d\u0937'; }));
+  await passes('a hidden character written as an escape, in a connector and a view', (d) => { for (const f of ['connector.js', 'view.html']) edit(join(d, f), (t) => t.replace("'use strict';", "'use strict';\nconst HIDDEN = /[\\u200b\\u202e]/;")); });
+  await passes('an emoji made of several, and Persian, in README.md', (d) => edit(join(d, 'README.md'), (t) => `${t}\n\u{1f469}\u{1f3fd}\u200d\u{1f4bb} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\n`));
   await passes('an icon with a comment, a prefix it declares, and "&amp;"', (d) => edit(join(d, 'icon.svg'), (t) => `<?xml version="1.0"?>\n${t.replace('<svg ', '<svg xmlns:x="http://www.w3.org/1999/xlink" ').replace('</svg>', "<!-- <b> & --><title>A &amp; B</title><g id='a'/><use x:href=\"#a\"/></svg>\n")}`));
   {
     const w = fresh();
@@ -886,6 +922,75 @@ async function fileRows() {
   }
 }
 
+/**
+ * The template's window, opened in a browser as the app opens it: the app's
+ * own policy and sandbox around it (contract board.addons, "the view"), and a
+ * page that plays the board. A press on its button has to bring the answer.
+ *
+ * With no browser here the row isn't run, and says so. On GitHub, whose
+ * computers have Chrome, that is a fault. CHROME names another one.
+ */
+async function windowRow() {
+  const name = 'the template\'s window opens in a browser, and a press on its button brings the answer';
+  const under = (...at) => [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean).map((d) => join(d, ...at));
+  const places = process.env.CHROME ? [process.env.CHROME]
+    : process.platform === 'darwin' ? ['Google Chrome', 'Chromium', 'Microsoft Edge'].map((n) => `/Applications/${n}.app/Contents/MacOS/${n}`)
+      : process.platform === 'win32' ? [...under('Google', 'Chrome', 'Application', 'chrome.exe'), ...under('Microsoft', 'Edge', 'Application', 'msedge.exe')]
+        : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].flatMap((n) => (process.env.PATH ?? '').split(':').map((d) => join(d, n)));
+  const browser = places.find((p) => existsSync(p));
+  if (!browser) {
+    if (process.env.CI) row(name, false, `no browser at ${places.slice(0, 4).join(', ')}`);
+    else { notRun += 1; console.log(`NOT RUN: ${name}. There is no Chrome here. CHROME=<its path> names one.`); }
+    return;
+  }
+  const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:">';
+  // The page can't press inside the frame, so this does. It stands after the view's own script and hears each
+  // message after it, so it needs no timer.
+  const press = `<script>addEventListener('message', (e) => {
+    if (e.data.type === 'init') { document.getElementById('text').value = 'world'; document.getElementById('send').click(); }
+    if (e.data.type === 'result') parent.postMessage({ probe: document.getElementById('said').textContent }, '*'); });</script>`;
+  const view = policy + readFileSync(join(template, 'view.html'), 'utf8') + press;
+  const init = { orch: 1, type: 'init', api: 1, addon: { id: 'sample', name: 'Sample', version: '1.0.0' }, theme: 'dark', colors: { bg: '#010203' }, fonts: {}, floor: null, floors: [], agent: null, can: ['save'] };
+  const page = `<!doctype html><meta charset="utf-8"><iframe sandbox="allow-scripts"></iframe><script>
+    const frame = document.querySelector('iframe'), seen = [];
+    addEventListener('message', ({ data: m }) => {
+      seen.push(m.type === 'call' ? ['call', m.tool, m.arguments] : m.type === 'ready' ? ['ready', m.orch, m.api] : m);
+      fetch('/seen', { method: 'POST', body: JSON.stringify(seen) });
+      if (m.type === 'ready') frame.contentWindow.postMessage(${JSON.stringify(init)}, '*');
+      if (m.type === 'call') frame.contentWindow.postMessage({ orch: 1, type: 'result', id: m.id, ok: true, content: [], structured: { said: 'Hello, ' + m.arguments.text } }, '*');
+    });
+    frame.srcdoc = ${JSON.stringify(view).replace(/</g, '\\u003c')};
+  </script>`;
+  const wanted = JSON.stringify([['ready', 1, 1], ['call', 'echo', { text: 'world' }], { probe: 'Hello, world' }]);
+  // The page tells this process each thing it hears, so the row waits for the answer and not for a time.
+  let seen = '';
+  let done;
+  const over = new Promise((resolve) => { done = resolve; });
+  const server = createServer((q, a) => {
+    if (q.method !== 'POST') { a.setHeader('content-type', 'text/html'); a.end(q.url === '/' ? page : ''); return; }
+    let body = '';
+    q.on('data', (d) => { body += d; }).on('end', () => { a.end(); if (body.length > seen.length) seen = body; if (seen.length >= wanted.length) done(); });
+  });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  const home = join(scratch, 'browser');
+  const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--use-mock-keychain', '--password-store=basic', `--user-data-dir=${home}`,
+    // GitHub's Linux may refuse a browser its own sandbox. The page is this repository's.
+    ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []), `http://127.0.0.1:${server.address().port}/`], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '';
+  child.stderr.on('data', (d) => { err = (err + d).slice(-400); });
+  const left = new Promise((resolve) => { child.once('error', (e) => { err = e.message; resolve(); }); child.once('exit', resolve); });
+  const limit = setTimeout(done, 30_000);
+  await Promise.race([over, left]);
+  clearTimeout(limit);
+  child.kill('SIGKILL');
+  await left;
+  server.closeAllConnections();
+  server.close();
+  // Its helpers end a moment after it, and may still be writing.
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  row(name, seen === wanted, `${seen || 'nothing'} / ${err}`);
+}
+
 function gunzip(buffer) {
   return execFileSync(process.execPath, ['-e', 'const c=[];process.stdin.on("data",(d)=>c.push(d)).on("end",()=>process.stdout.write(require("node:zlib").gunzipSync(Buffer.concat(c))))'], { input: buffer, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
 }
@@ -902,5 +1007,5 @@ function packTgzLoose(mb) {
   return packTgz([{ name: 'a.js', data: Buffer.alloc(mb * 1024 * 1024, 0x61) }], 'a');
 }
 
-console.log(failed ? `\nFAIL: ${failed} of ${rows} rows` : `\nall green: ${rows} rows`);
+console.log(`\n${failed ? `FAIL: ${failed} of ${rows} rows` : `all green: ${rows} rows`}${notRun ? `, and ${notRun} NOT RUN` : ''}`);
 process.exit(failed ? 1 : 0);

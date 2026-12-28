@@ -47,23 +47,54 @@ A rule goes in one place, where every tool reads it: `addon.mjs` for this list's
 | Changed | Run |
 |---|---|
 | Anything in `tools/` or `template/` | `node tools/test.mjs`, then `node tools/check.mjs` |
-| `template/` | Also finish a copy of it and take that through `validate`, `pack` and `check` in a scratch clone. An unfinished copy is refused on purpose |
-| `template/view.html` | Also open it in Orchestratinator, in light and dark. The suite reads its text and never draws it |
+| `template/` | Also finish a copy of it and take that through `validate`, `pack` and `check` in a scratch clone, as below. An unfinished copy is refused on purpose |
+| REFERENCE.md alone | `node tools/test.mjs`, and read "A change to REFERENCE.md alone" below |
+| `template/view.html` | Also open it in Orchestratinator, in light and dark. The suite opens it in Chrome and presses its button, and never looks at it |
 | `featured.json` | `node tools/build-index.mjs`, then `node tools/check.mjs` |
 | `.github/workflows/judge.yml` or `check.mjs` | Its steps by hand on a scratch pull request. That `main`'s copy is the one that runs can only be seen on GitHub |
 
 `pack.mjs`, `build-index.mjs` and `check.mjs` work on another clone with
 `--root <folder>`. Try things there and not in this one.
 
+The suite's browser row needs Chrome, Chromium or Edge, or `CHROME=<path>` to one. Without
+one it says NOT RUN, and on GitHub it fails.
+
 The suite works in a temporary folder and only reads this repository, so it can run
 beside the check. Read the exit code itself: after `| tail` it is `tail`'s.
+
+## Finish a copy of the template
+
+From this folder, with your changes in it. The copy needs its own id, name,
+description, author, README and the name in `LICENSE`, or it is refused:
+
+```sh
+S=$(mktemp -d)
+git clone -q . "$S/r" && cp -R template tools REFERENCE.md "$S/r/" && cp -R template "$S/my-thing"
+node -e '
+const fs = require("fs"), d = process.argv[1] + "/", put = (f, s) => fs.writeFileSync(d + f, s);
+const m = JSON.parse(fs.readFileSync(d + "addon.json"));
+Object.assign(m, { id: "my-thing", name: "My Thing", description: "Says back what you type.", author: { name: "A Name" } });
+put("addon.json", JSON.stringify(m, null, 2) + "\n");
+put("LICENSE", fs.readFileSync(d + "LICENSE", "utf8").replace("Your name", "A Name"));
+put("README.md", "# My Thing\n\nSays back what you type.\n");' "$S/my-thing"
+node "$S/r/tools/validate.mjs" "$S/my-thing" &&
+  node "$S/r/tools/pack.mjs" "$S/my-thing" --root "$S/r" &&
+  node "$S/r/tools/check.mjs" --root "$S/r"
+```
+
+## A change to REFERENCE.md alone
+
+No check reads whether a sentence is true. Read each one against the app's own code,
+and say which you ran and which you only read. A rule that an add-on can be refused for
+goes under "What review refuses" too, and into the `review-a-submission` skill.
 
 ## A new rule needs a row that can fail
 
 Rows in `test.mjs` break one rule in a copy of the template and look for the
 sentence that must come back. Take the rule out in a scratch copy and see its row go
 red. Run the unbroken suite there first: on an old Node every row is red, and that
-proves nothing.
+proves nothing. Copy `.gitattributes` and the files at the root too: without them the
+suite stops early, exits 1 and prints no `FAIL`, which isn't a red row either.
 
 **Many rules at once:** in the scratch copy, cut the `try` block of `test.mjs` down to
 the group of rows you need, such as `manifestRows()`. A run then takes a second or
@@ -78,6 +109,9 @@ A stand-in shows only what its author expected of the app.
 - **Line endings.** `.gitattributes` keeps every file as it was committed, since an
   archive holds the exact bytes. Try a change to it, or to how files are read, as
   Git for Windows would: `GIT_CONFIG_GLOBAL=<a file that sets core.autocrlf to true>`.
+- **A browser row waits for an answer, never for a time.** With Chrome's
+  `--virtual-time-budget` it failed in 6 runs of 8. Its page now reports to a small
+  server in the test. After a change to it, run it alone 8 times or more.
 - **Windows is not in the checks.** Both workflows run on Linux. After a change to
   paths, processes or `tar`, run the suite on Windows by hand, as an administrator
   or in Developer Mode: it makes symbolic links.
@@ -102,3 +136,19 @@ A stand-in shows only what its author expected of the app.
 - **`.github/CODEOWNERS` is part of the lock.** A pull request that swaps the workflows
   can turn "check" and "judge" green by itself. Only the owner's approval stops it, so
   no path but `/add-ons/` and `/index.json` goes without an owner.
+
+## Before and after the merge
+
+`judge` starts only when `check` has ended, and GitHub can queue it for some minutes.
+Until then the pull request is blocked and `judge` isn't in its list: that is no fault.
+
+After the merge, compare every file that GitHub serves with `main`:
+
+```sh
+git fetch -q; L=https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main
+git ls-tree -r --name-only origin/main | xargs -P 8 -I{} sh -c '
+  [ "$(curl -sSf "$1/$2" | git hash-object --no-filters --stdin)" = "$(git rev-parse "origin/main:$2")" ] &&
+    echo same || echo "NOT THE SAME: $2"' _ "$L" {} | sort | uniq -c
+```
+
+`index.json` can be the old one for about five minutes.

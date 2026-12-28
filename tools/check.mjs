@@ -11,6 +11,10 @@
  * taking an add-on off the list: a pull request that does is always refused
  * here, and the owner removes one on the main branch.
  *
+ * It also says in words what kind of change it is, and who sent the last
+ * version of an add-on: "Nothing wrong" would otherwise read as a word on a
+ * change to the tools, or on whose add-on this is, and it is neither.
+ *
  * --no-start judges the files alone and starts no connector.
  */
 
@@ -30,6 +34,8 @@ if (at !== -1 && (!base || base.startsWith('-'))) {
   process.exit(2);
 }
 const faults = [];
+/** What a person has to know beside the faults: what kind of change this is. */
+const said = [];
 const ids = idsIn(root);
 const link = (path) => `${path} is a link. Every file in the list is the file itself.`;
 const links = linksIn(root);
@@ -59,13 +65,18 @@ if (base) {
   // two never arrive in one pull request.
   if (touched.length && others.length) faults.push(`This changes an add-on and also ${others.slice(0, 5).join(', ')}. A submission changes one add-on's folder and index.json.`);
   if (touched.length > 1) faults.push(`This changes ${touched.length} add-ons (${touched.join(', ')}). One a pull request.`);
+  if (others.length && !touched.length) said.push(`This changes no add-on, and nothing here has judged what it does change: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. A person has to read it.`);
   for (const id of touched) {
     let before = null;
     // Its words are not shown: "fatal: path ... not in main" is git's way of saying the add-on is new.
     try { before = JSON.parse(execFileSync('git', ['show', `${base}:add-ons/${id}/release.json`], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { /* new here */ }
     const nowPath = join(root, 'add-ons', id, 'release.json');
-    if (before && !existsSync(nowPath)) faults.push(`This takes add-ons/${id} off the list. Only the list's owner does that.`);
+    if (before && !existsSync(nowPath)) faults.push(`This takes add-ons/${id} off the list. Only the list's owner does that, on the main branch, so a pull request that does is always refused.`);
+    if (!before && existsSync(nowPath)) said.push(`This adds a new add-on, add-ons/${id}.`);
     if (!before || !existsSync(nowPath)) continue;
+    // Whose it is cannot be checked here: git's name for a sender is what they typed. The commit is where GitHub shows the account.
+    const [commit, sender] = git('log', '-1', '--format=%h%x00%an', base, '--', `add-ons/${id}/release.json`).trim().split('\0');
+    said.push(`This changes add-ons/${id}. Its last version, ${before.version}, was sent by ${JSON.stringify((sender ?? '').replace(/\p{C}/gu, ''))} in commit ${commit}. This has to come from the same account.`);
     let now = null;
     try { now = JSON.parse(readFileSync(nowPath, 'utf8')); } catch { /* checkAddon has said it */ }
     if (!now) continue;
@@ -75,6 +86,7 @@ if (base) {
   }
 }
 
+for (const s of said) console.log(s);
 if (faults.length) {
   for (const f of faults) console.error(f);
   process.exit(1);

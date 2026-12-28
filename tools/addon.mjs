@@ -74,6 +74,18 @@ const JOINED = ['Arabic', 'Syriac', 'Mongolian', 'Devanagari', 'Bengali', 'Gurmu
 const HIDDEN = new RegExp(`[\\u00ad\\u061c\\u180e\\u200b\\u200e\\u200f\\u202a-\\u202e\\u2060-\\u206f\\ufeff\\u{e0000}-\\u{e007f}]|(?<![${JOINED}])\\u200c|(?<![${JOINED}\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\ufe0f])\\u200d`, 'u');
 const hiddenIn = (text) => { const c = HIDDEN.exec(text)?.[0]; return c ? `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : null; };
 
+/**
+ * The same for a file people or agents read, with the line it is on: a view
+ * or a connector can show one name and hold another, and a reviewer reads
+ * past it. The manifest's texts are looked at one by one (hiddenFaults).
+ */
+function hiddenLine(name, text) {
+  const at = HIDDEN.exec(text);
+  if (!at) return [];
+  const code = `U+${at[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+  return [`${name} has a character in it that can't be seen (${code}), on line ${text.slice(0, at.index).split('\n').length}. Take it out. In code, write it as an escape.`];
+}
+
 /** The same for every text in a manifest, by its path. */
 function hiddenFaults(value, at = '') {
   if (typeof value === 'string') {
@@ -267,6 +279,12 @@ function connectorFaults(name, text) {
  * the list says them, and an author reads it here instead of in a window
  * that drew half a page. An <a href> is not one of them: it is how a view
  * names the link it asks the app to open.
+ *
+ * Then the ways out that the frame does not close (contract board.addons,
+ * "the view"): with one of them a view can send out what it reads. They are
+ * looked for as words, wherever they stand, since a script can make each of
+ * them. A word put together while the view runs is not found: a person's
+ * reading does that.
  */
 function viewFaults(name, text) {
   const faults = [];
@@ -279,6 +297,11 @@ function viewFaults(name, text) {
     [/url\(\s*["']?\s*(https?:)?\/\//i, 'something it loads or sends to by address'],
   ];
   for (const [re, what] of refused) if (re.test(text)) faults.push(`${name} has ${what}. A view is one file with no network of its own.`);
+  const ways = [
+    [/RTCPeerConnection/i, 'RTCPeerConnection (WebRTC)'], [/\bprerender\b/i, '"prerender"'], [/\bpreconnect\b/i, '"preconnect"'],
+    [/\bdns-prefetch\b/i, '"dns-prefetch"'], [/\bspeculationrules\b/i, '"speculationrules"'],
+  ];
+  for (const [re, what] of ways) if (re.test(text)) faults.push(`${name} has ${what} in it, a way to send something out of the window. Take the word out, in a comment too.`);
   return [...new Set(faults)];
 }
 
@@ -475,7 +498,9 @@ export async function faultsOf(files, { start = true } = {}) {
   strict.push(...hiddenFaults(raw));
   if (raw && typeof raw === 'object' && !raw.compatibility) strict.push('compatibility.orchestratinator is missing: the list says which version of Orchestratinator an add-on needs, as ">=0.20.0".');
   const first = validateManifest(raw);
-  if (!first.ok) return [first.fault, ...strict, ...words];
+  // The app says a hidden character without saying which: this list's own sentence for it is enough.
+  const told = / has a hidden character in it\.$/.test(first.fault ?? '') && strict.some((f) => f.includes("has a character in it that can't be seen"));
+  if (!first.ok) return [...(told ? [] : [first.fault]), ...strict, ...words];
   const size = (name) => (name && files.has(name) ? files.get(name).length : null);
   const m = first.manifest;
   const sized = validateManifest(raw, { connector: size(m.server?.entry_point), view: size(m.view?.entry_point), icon: size(m.icon) });
@@ -489,6 +514,7 @@ export async function faultsOf(files, { start = true } = {}) {
     if (text === null) faults.push(`${name} is not text.`);
     else if (!text.trim()) faults.push(`${name} is empty.`);
     else texts.set(name, text);
+    if (text && name !== 'addon.json') faults.push(...hiddenLine(name, text));
   }
   if (m.icon && texts.has(m.icon)) faults.push(...iconFaults(texts.get(m.icon)));
   if (m.view && texts.has(m.view.entry_point)) faults.push(...viewFaults(m.view.entry_point, texts.get(m.view.entry_point)));
