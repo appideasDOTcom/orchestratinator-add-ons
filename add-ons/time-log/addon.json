@@ -1,0 +1,24 @@
+{
+  "manifest_version": 1,
+  "id": "time-log",
+  "name": "Time Log",
+  "version": "1.2.0",
+  "description": "See how much agent time to bill each client: hours worked and waited, tokens used, and a CSV file for your invoice.",
+  "author": {
+    "name": "dotcomjungle",
+    "url": "https://www.dotcomjungle.com"
+  },
+  "license": "MIT",
+  "icon": "icon.svg",
+  "view": {
+    "entry_point": "view.html",
+    "scope": "board"
+  },
+  "reads": [
+    "work"
+  ],
+  "storage": true,
+  "compatibility": {
+    "orchestratinator": ">=0.20.5"
+  }
+}

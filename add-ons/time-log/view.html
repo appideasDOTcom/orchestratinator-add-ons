@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Time Log</title>
+<!--
+  Time Log's window: how long each agent worked, by client and floor, for billing.
+
+  It reads the board's work record and keeps two small things on the board: what
+  was chosen last, and the client typed for each floor. It has no connector and
+  talks to nobody but the page around it.
+
+  The first script works out the figures and touches nothing on the page, so the
+  tests can run it by itself. The second draws them.
+-->
+<style>
+/* addon.css, as Orchestratinator's design hands it out. Keep it whole: the
+   board sends its colours and fonts in `init`, the script below sets them on
+   :root under these names, and every rule here follows them. */
+/* Orchestratinator add-on window: the board's look, for the page inside the frame.
+   The board sends its colours and fonts in `init`. Set each on :root under these names
+   (surface_2 is --surface-2) and everything below follows. The values here only cover the moment before they arrive. */
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --border: #dfe3e8;
+  --text: #14181d; --muted: #6b7480; --accent: #3b6ef2;
+  --good: #3d7a4e; --caution: #8a6100; --bad: #c4453d;
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  /* Made from the colours above, so nobody sends them. Small text needs a little more than --muted and --accent give. */
+  --quiet: color-mix(in srgb, var(--muted) 85%, var(--text));
+  --link: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0f1215; --surface: #171b20; --surface-2: #1e242b; --border: #2a3138;
+    --text: #e6e9ed; --muted: #8b95a1; --accent: #7aa2ff;
+    --good: #6cc48a; --caution: #e8b339; --bad: #f08a80;
+  }
+}
+
+* { box-sizing: border-box; }
+/* A class that sets display (.badge, .row, .btn) would otherwise show an element that is hidden. */
+[hidden] { display: none !important; }
+body { margin: 0; padding: 14px; background: var(--bg); color: var(--text); font: 14px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; font-size: 14px; font-weight: 600; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.quiet { color: var(--quiet); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.good { color: var(--good); }
+.caution { color: var(--caution); }
+.bad { color: var(--bad); }
+
+.bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.bar > .grow { flex: 1; min-width: 0; }
+
+.btn, .input { height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; }
+.btn { cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--link); }
+.btn.primary { border-color: var(--accent); color: var(--link); }
+.btn.danger { border-color: var(--bad); background: var(--surface); color: var(--bad); }
+.btn:disabled, .input:disabled { opacity: .5; cursor: default; }
+.input::placeholder { color: var(--quiet); opacity: 1; }
+textarea.input { height: auto; padding: 6px 10px; line-height: 1.5; }
+
+/* One line per thing. Use <button class="row"> when a press opens it. */
+.row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 6px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; }
+.row > .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.row { cursor: pointer; }
+button.row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+.badge { display: inline-block; padding: 1px 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--quiet); font: 10.5px/1.5 var(--mono); white-space: nowrap; }
+
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: calc(100vh - 28px); text-align: center; color: var(--quiet); }
+.empty strong { color: var(--text); font-size: 17px; line-height: 22px; font-weight: 600; }
+
+/* Time Log's own. */
+.bar { flex-wrap: wrap; margin-bottom: 4px; }
+.bar > .grow { min-width: 0; }
+.dates { margin: 0; font-size: 12px; }
+.note { margin: 6px 0 0; font-size: 12px; }
+.total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 14px 0 10px; }
+.total strong { font-size: 17px; line-height: 22px; font-weight: 600; }
+.total span { font-size: 13px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+th, td { height: 40px; padding: 0 6px; font-weight: 400; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The headings stay when a long table scrolls, and their line with them. */
+thead th { position: sticky; top: 0; z-index: 1; height: 28px; background: var(--bg); box-shadow: inset 0 -1px var(--border); font-size: 12px; color: var(--quiet); }
+tbody tr { scroll-margin-top: 28px; }
+tbody tr > * { border-top: 1px solid var(--border); }
+tbody tr:first-child > * { border-top-color: transparent; }
+th:first-child { text-align: left; }
+.time { width: 104px; }
+.tokens { width: 92px; }
+td { color: var(--quiet); }
+td.billable { color: var(--text); }
+/* As on an invoice: a client's and a floor's line are headings, and a total stands under the lines it adds up. */
+tbody .in-0:not(.sum) > * { background: var(--surface-2); }
+tbody .agent + .agent > * { border-top-color: color-mix(in srgb, var(--border) 55%, transparent); }
+.sum .name, .sum td { color: var(--text); font-weight: 600; }
+tbody .sum > th { border-top-color: transparent; }
+tbody .sum > td { border-top-color: var(--quiet); }
+tbody .sum.all > * { border-top: 2px solid var(--quiet); }
+.who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.who > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.who > .mark { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.client .name { font-size: 14px; font-weight: 600; }
+.floor .name { font-weight: 600; }
+.in-1 .who { padding-left: 16px; }
+.in-2 .who { padding-left: 32px; }
+.link { flex: none; padding: 4px 0; border: 0; background: none; color: var(--link); font: inherit; font-size: 12px; cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.who > .input { flex: 0 1 180px; width: 180px; min-width: 90px; }
+.empty { min-height: calc(100vh - 150px); }
+.empty p { margin: 0; }
+@media (max-width: 639px) {
+  .working, .waiting { display: none; }
+}
+@media (max-width: 419px) {
+  .time { width: 88px; }
+  .tokens { width: 84px; }
+  /* The name matters more than the button beside it, which goes under a long one. */
+  .floor .who { flex-wrap: wrap; gap: 0 8px; padding-block: 6px; }
+  .floor .name { max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <select class="input" id="period" aria-label="Period">
+    <option value="today">Today</option>
+    <option value="this-week">This week</option>
+    <option value="last-week">Last week</option>
+    <option value="this-month">This month</option>
+    <option value="last-month">Last month</option>
+    <option value="dates">Dates…</option>
+  </select>
+  <input type="date" class="input" id="from" aria-label="First day" hidden>
+  <input type="date" class="input" id="to" aria-label="Last day" hidden>
+  <select class="input" id="bill" aria-label="Billable time">
+    <option value="working">Bill working time</option>
+    <option value="waiting">Bill waiting time</option>
+    <option value="both">Bill both</option>
+  </select>
+  <span class="grow"></span>
+  <button class="btn primary" id="save" disabled>Save CSV</button>
+</div>
+<p class="dates quiet" id="dates"></p>
+<p class="note quiet" id="note" role="status" hidden></p>
+<div id="figures" hidden>
+  <div class="total">
+    <strong id="billable" title="Every agent's time added up, also when several worked at once."></strong>
+    <span class="quiet" id="rest"></span>
+  </div>
+  <table id="table">
+    <thead>
+      <tr>
+        <th scope="col">Agent</th>
+        <th scope="col" class="time working">Working</th>
+        <th scope="col" class="time waiting">Waiting</th>
+        <th scope="col" class="time">Billable</th>
+        <th scope="col" class="tokens" title="Everything the agent read and wrote, also text it read again.">Tokens</th>
+      </tr>
+    </thead>
+    <tbody id="lines"></tbody>
+  </table>
+</div>
+<div class="empty" id="empty" hidden><strong id="empty-first"></strong><p id="empty-then"></p></div>
+<datalist id="clients"></datalist>
+
+<script id="figures-script">
+'use strict';
+/* The figures. Nothing here reads the page, the clock or the board: each is given what it needs. */
+const Figures = (() => {
+  const MINUTE = 60000;
+  /** The most the board reads at once. */
+  const MOST_DAYS = 366;
+  /** Which kinds of time each choice bills. */
+  const BILLS = { working: ['working'], waiting: ['waiting'], both: ['working', 'waiting'] };
+  const PERIODS = ['today', 'this-week', 'last-week', 'this-month', 'last-month', 'dates'];
+
+  const two = (n) => String(n).padStart(2, '0');
+  /** A moment's day where the person is, as 2026-12-27. */
+  const dayOf = (ms) => { const d = new Date(ms); return `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+  /** Midnight at the start of the day `add` days after a moment's own. Not 24 hours a day: two days a year aren't. */
+  const midnight = (ms, add = 0) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + add).getTime(); };
+  /** The start of a day written 2026-12-27, or null when there is no such day. */
+  function startOf(day) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '');
+    if (!m) return null;
+    const ms = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+    return dayOf(ms) === day ? ms : null;
+  }
+
+  /**
+   * A period as { from, to, first, last }: `to` is the first moment after it,
+   * and first and last are its days, both included. Or { fault }. Weeks start on Monday.
+   */
+  function periodOf(name, now, first, last) {
+    const today = new Date(now);
+    const monday = -((today.getDay() + 6) % 7);
+    const month = (add) => new Date(today.getFullYear(), today.getMonth() + add, 1).getTime();
+    let from;
+    let to;
+    if (name === 'today') [from, to] = [midnight(now), midnight(now, 1)];
+    else if (name === 'last-week') [from, to] = [midnight(now, monday - 7), midnight(now, monday)];
+    else if (name === 'this-month') [from, to] = [month(0), month(1)];
+    else if (name === 'last-month') [from, to] = [month(-1), month(0)];
+    else if (name === 'dates') {
+      from = startOf(first);
+      const end = startOf(last);
+      if (from === null || end === null) return { fault: 'Pick a first and a last day.' };
+      if (end < from) return { fault: 'The first day is after the last one.' };
+      to = midnight(end, 1);
+      if (to - from > MOST_DAYS * 24 * 60 * MINUTE) return { fault: 'Pick a year at most.' };
+    } else [from, to] = [midnight(now, monday), midnight(now, monday + 7)];
+    return { from, to, first: dayOf(from), last: dayOf(to - 1) };
+  }
+
+  /** A time of the record in milliseconds, or null. One with no zone is UTC, as they all are. */
+  function timeOf(text) {
+    if (typeof text !== 'string') return null;
+    const t = text.trim().replace(' ', 'T');
+    const ms = Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(t) ? t : `${t}Z`);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  /** A computer's name, or '' where the board gives a guest's internal id in place of one. */
+  const computerOf = (text) => (typeof text === 'string' && !/^op_[^~\s]+~/.test(text) ? text.trim() : '');
+
+  /**
+   * The record's rows as one line a day for each agent on each floor, inside
+   * the period: [{ day, floor, floorName, agent, agentName, computers, working, waiting, tokens }].
+   *
+   * Minutes are whole here, once, and everything shown or saved adds
+   * these: so an agent's days, a floor's agents and the file's lines all come
+   * to the same total. `tokens` is what was read and written together, exact, and
+   * null when no turn that day reported it.
+   *
+   * A turn's tokens can't be cut in two at midnight, so they go to the day the turn ended.
+   */
+  function linesOf(rows, period, now) {
+    const lines = new Map();
+    const names = new Map();
+    const lineOf = (day, row) => {
+      const key = JSON.stringify([day, row.floor, row.agent]);
+      if (!lines.has(key)) lines.set(key, { day, floor: row.floor, agent: row.agent, computers: new Set(), ms: { working: 0, waiting: 0 }, tokens: null });
+      return lines.get(key);
+    };
+    for (const row of [...rows].sort((a, b) => a.id - b.id)) {
+      const start = timeOf(row.start);
+      if (start === null || (row.kind !== 'working' && row.kind !== 'waiting')) continue;
+      const end = row.end === null ? now : timeOf(row.end) ?? start;
+      const computer = computerOf(row.computer);
+      // The newest name counts: a floor or an agent can be renamed.
+      names.set(JSON.stringify([row.floor]), row.floor_name || row.floor);
+      names.set(JSON.stringify([row.floor, row.agent]), row.agent_name || row.agent);
+      const till = Math.min(end, period.to);
+      for (let at = Math.max(start, period.from); at < till;) {
+        const next = Math.min(midnight(at, 1), till);
+        const line = lineOf(dayOf(at), row);
+        line.ms[row.kind] += next - at;
+        if (computer) line.computers.add(computer);
+        at = next;
+      }
+      const last = Math.max(start, end - 1);
+      if (row.end !== null && Number.isFinite(row.tokens_in) && Number.isFinite(row.tokens_out) && last >= period.from && last < period.to) {
+        const line = lineOf(dayOf(last), row);
+        line.tokens = (line.tokens ?? 0) + row.tokens_in + row.tokens_out;
+        if (computer) line.computers.add(computer);
+      }
+    }
+    return [...lines.values()].map(({ ms, computers, ...line }) => ({
+      ...line,
+      floorName: names.get(JSON.stringify([line.floor])),
+      agentName: names.get(JSON.stringify([line.floor, line.agent])),
+      computers: [...computers].sort(),
+      working: Math.round(ms.working / MINUTE),
+      waiting: Math.round(ms.waiting / MINUTE),
+    }));
+  }
+
+  const billable = (line, bill) => BILLS[bill].reduce((sum, kind) => sum + line[kind], 0);
+  const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+
+  /** What some lines come to. Their tokens are null when none of them has any reported. */
+  function sumOf(lines, bill) {
+    const sum = { working: 0, waiting: 0, billable: 0, tokens: null };
+    for (const line of lines) {
+      sum.working += line.working;
+      sum.waiting += line.waiting;
+      sum.billable += billable(line, bill);
+      if (line.tokens !== null) sum.tokens = (sum.tokens ?? 0) + line.tokens;
+    }
+    return sum;
+  }
+
+  /**
+   * An agent's sum as it is shown, with its tokens in whole tenths of a million.
+   * They are rounded here, once. `small` is what is behind a "<0.1M", exact.
+   */
+  const shownOf = ({ tokens, ...sum }) => {
+    const tenths = tokens === null ? null : Math.round(tokens / 1e5);
+    return { ...sum, tenths, small: tenths === 0 ? tokens : 0 };
+  };
+
+  /**
+   * What some sums that are shown come to. A total adds the rounded tokens, so that it
+   * is what a person adds up by eye, and rounds what is behind the "<0.1M"s together:
+   * many small ones are not nothing.
+   */
+  function totalOf(sums) {
+    const total = { working: 0, waiting: 0, billable: 0, tenths: null, small: 0 };
+    for (const sum of sums) {
+      for (const k of ['working', 'waiting', 'billable', 'small']) total[k] += sum[k];
+      if (sum.tenths !== null) total.tenths = (total.tenths ?? 0) + sum.tenths;
+    }
+    if (total.tenths !== null) total.tenths += Math.round(total.small / 1e5);
+    // Only a total that is itself "<0.1M" hands its small ones on. Any other is added as it is shown.
+    if (total.tenths) total.small = 0;
+    return total;
+  }
+
+  /** Lines by what `key` says of each, in the order they come. */
+  function groupBy(lines, key) {
+    const groups = new Map();
+    for (const line of lines) {
+      const k = key(line);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(line);
+    }
+    return groups;
+  }
+
+  const keyOf = (line) => JSON.stringify([line.floor, line.agent]);
+  /**
+   * What tells apart the agents of one name on one floor: a Map from an agent's
+   * key to { computer } or, when their computers don't tell them apart, { id }.
+   * An agent whose name is its own isn't in it.
+   */
+  function marksOf(lines) {
+    const marks = new Map();
+    for (const named of groupBy(lines, (l) => JSON.stringify([l.floor, l.agentName])).values()) {
+      const agents = [...groupBy(named, keyOf)].map(([key, own]) => ({ key, id: own[0].agent, computer: [...new Set(own.flatMap((l) => l.computers))].sort().join(', ') }));
+      if (agents.length < 2) continue;
+      const told = agents.every((a) => a.computer) && new Set(agents.map((a) => a.computer)).size === agents.length;
+      for (const a of agents) marks.set(a.key, told ? { computer: a.computer } : { id: a.id });
+    }
+    return marks;
+  }
+
+  /**
+   * The lines as they are shown: { sum, grouped, clients: [{ name, sum, floors:
+   * [{ id, name, client, sum, agents: [{ id, name, mark, sum }] }] }] }.
+   * `clientOf` is a Map from a floor's id to its client. Floors with none are
+   * under a client whose name is null, which comes last.
+   */
+  function reportOf(lines, clientOf, bill) {
+    const marks = marksOf(lines);
+    const clients = [...groupBy(lines, (l) => clientOf.get(l.floor) ?? null)].map(([name, ofClient]) => {
+      const floors = [...groupBy(ofClient, (l) => l.floor)].map(([id, ofFloor]) => {
+        const agents = [...groupBy(ofFloor, (l) => l.agent)].map(([agent, own]) => ({
+          id: agent, name: own[0].agentName, mark: Object.values(marks.get(keyOf(own[0])) ?? {})[0] ?? '', sum: shownOf(sumOf(own, bill)),
+        }));
+        agents.sort((a, b) => b.sum.billable - a.sum.billable || b.sum.working + b.sum.waiting - a.sum.working - a.sum.waiting || byName(a.name, b.name) || byName(a.id, b.id));
+        return { id, name: ofFloor[0].floorName, client: name, sum: totalOf(agents.map((a) => a.sum)), agents };
+      }).sort((a, b) => byName(a.name, b.name) || byName(a.id, b.id));
+      return { name, sum: totalOf(floors.map((f) => f.sum)), floors };
+    });
+    clients.sort((a, b) => (a.name === null) - (b.name === null) || byName(a.name ?? '', b.name ?? ''));
+    return { sum: totalOf(clients.map((c) => c.sum)), grouped: clients.some((c) => c.name !== null), clients };
+  }
+
+  /**
+   * A report as the table's lines, from the top: { kind, level, name, sum, ... }.
+   * A `client` and a `floor` are headings with no sum. A `sum` stands under the
+   * last line it adds up, is there only when it adds up two agents or more, and
+   * is never there twice for the same ones. So no total is among the lines it is of.
+   */
+  function tableOf({ sum, grouped, clients }) {
+    const lines = [];
+    const level = grouped ? 1 : 0;
+    for (const client of clients) {
+      if (grouped) lines.push({ kind: 'client', id: [client.name], level: 0, name: client.name ?? 'No client', sum: null });
+      for (const floor of client.floors) {
+        lines.push({ kind: 'floor', id: [floor.id], level, name: floor.name, sum: null, client: floor.client });
+        for (const a of floor.agents) lines.push({ kind: 'agent', id: [floor.id, a.id], level: level + 1, name: a.name, sum: a.sum, mark: a.mark });
+        const only = grouped && client.floors.length === 1;
+        if (floor.agents.length > 1 && !only) lines.push({ kind: 'sum', id: ['floor', floor.id], level: level + 1, name: `Total for ${floor.name}`, sum: floor.sum });
+      }
+      const agents = client.floors.reduce((n, f) => n + f.agents.length, 0);
+      if (grouped && agents > 1) lines.push({ kind: 'sum', id: ['client', client.name], level: 0, name: `Total for ${client.name ?? 'no client'}`, sum: client.sum });
+    }
+    const groups = grouped ? clients.length : clients.reduce((n, c) => n + c.floors.length, 0);
+    if (groups > 1) lines.push({ kind: 'sum', id: ['all'], level: 0, name: 'Total for all floors', sum });
+    return lines;
+  }
+
+  /** A cell of the file. A spreadsheet can run text that starts like a formula, and names here are other people's words. */
+  function cell(value) {
+    const text = typeof value === 'string' && /^\s*[=+\-@\t\r]/.test(value) ? `'${value}` : String(value ?? '');
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  }
+
+  /** The file: one line a day for each agent on each floor, with the window's own minutes and the exact tokens. */
+  function csvOf(lines, clientOf, bill) {
+    const head = ['Date', 'Client', 'Floor', 'Agent', 'Computer', 'Working (minutes)', 'Waiting (minutes)', 'Billable (minutes)', 'Billable (hours)', 'Tokens'];
+    const marks = marksOf(lines);
+    // The computer has a column of its own. An id that is needed goes with the name.
+    const named = (l) => { const { id } = marks.get(keyOf(l)) ?? {}; return id ? `${l.agentName} (${id})` : l.agentName; };
+    const sorted = lines.map((l) => ({ ...l, client: clientOf.get(l.floor) ?? '' }))
+      .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0) || (a.client === '') - (b.client === '') || byName(a.client, b.client) || byName(a.floorName, b.floorName) || byName(a.agentName, b.agentName) || byName(a.agent, b.agent));
+    const body = sorted.map((l) => {
+      const minutes = billable(l, bill);
+      return [l.day, l.client, l.floorName, named(l), l.computers.join(', '), l.working, l.waiting, minutes, (minutes / 60).toFixed(4), l.tokens ?? ''];
+    });
+    const text = [head, ...body].map((r) => r.map(cell).join(',')).join('\r\n');
+    // Excel reads a file without this mark as something other than UTF-8.
+    return `\ufeff${text}\r\n`;
+  }
+
+  /** Minutes as "12 h 5 min". */
+  function duration(minutes) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return [h ? `${h.toLocaleString('en-US')} h` : '', m || !h ? `${m} min` : ''].filter(Boolean).join(' ');
+  }
+  /** Tenths of a million as "11.1M". Some were used when it is none, so that is never "0". */
+  const millions = (tenths) => (tenths ? `${(tenths / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}M` : '<0.1M');
+
+  /** A period's days as "Dec 21 – 27", with the year when it isn't this one. */
+  function daysOf(period, now) {
+    const [a, b] = [startOf(period.first), startOf(period.last)];
+    const year = new Date(now).getFullYear();
+    const other = new Date(a).getFullYear() !== year || new Date(b).getFullYear() !== year;
+    return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(other ? { year: 'numeric' } : {}) }).formatRange(a, b);
+  }
+
+  return { BILLS, PERIODS, dayOf, startOf, periodOf, timeOf, computerOf, linesOf, sumOf, reportOf, tableOf, csvOf, duration, millions, daysOf };
+})();
+</script>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const AGAIN_MS = 60000;
+const RETRY_MS = 15000;
+/** Longer than the page's own 30 seconds, for an answer that never comes. */
+const ANSWER_MS = 35000;
+/** A read again starts this much before the last one, since the board's clock and this one can differ. */
+const BEFORE_MS = 5 * 60000;
+/** How often the whole period is read again, also one that is over: a new name for a floor or an agent changes its old rows too. */
+const WHOLE_MS = 10 * 60000;
+/** The board keeps a row for 400 days. One a little younger that isn't there went with its floor. */
+const OLD_MS = 390 * 24 * 60 * 60000;
+/** A client's row that is this much older than the newest one of its floor gives way to it: long before it is old, and so that the rows of a period mostly hold it already. */
+const RENEW_MS = 24 * 60 * 60000;
+const FILE_MOST = 4 * 1024 * 1024;
+const CLIENT_MOST = 80;
+
+/* ---- Messages to the page around this window ---- */
+
+const post = (type, more) => window.parent.postMessage({ orch: 1, type, ...more }, '*');
+const waiting = new Map();
+let asked = 0;
+/** Ask the page for something that is answered by a `result`. It gives what was asked for, or throws its code. */
+const ask = (type, more) => new Promise((resolve, reject) => {
+  const id = String(++asked);
+  const timer = setTimeout(() => { waiting.delete(id); reject(new Error('timeout')); }, ANSWER_MS);
+  waiting.set(id, (m) => { clearTimeout(timer); if (m.ok) resolve(m.structured); else reject(new Error(m.code || 'fault')); });
+  post(type, { id, ...more });
+});
+
+/** Every row between two moments, following each page to the last. */
+async function readWork(from, to, still) {
+  const rows = [];
+  let cursor;
+  do {
+    const page = await ask('read', { what: 'work', from: new Date(from).toISOString(), to: new Date(to).toISOString(), ...(cursor === undefined ? {} : { cursor }) });
+    if (!still()) return null;
+    rows.push(...page.rows);
+    cursor = page.next ?? undefined;
+  } while (cursor !== undefined);
+  return rows;
+}
+
+/* ---- What was chosen ---- */
+
+let can = [];
+const chosen = { period: 'this-week', from: '', to: '', bill: 'working' };
+/**
+ * The clients that are kept: a floor's id -> { name, row, at }. A floor's id
+ * can change, and a new floor can take an old one's, so a client goes by one
+ * row of its floor: `row` is that row's id, which never changes, and `at` its
+ * start, to find it by. The floor that row is on now is the client's.
+ */
+let clients = new Map();
+/** What was typed here and isn't kept: a floor's id -> a name, or '' for none. It counts in this window alone. */
+const typedHere = new Map();
+/** Whether the clients still have to be read, and whether they ever were. Until then floors stand without theirs, and the window says so. */
+let clientsOwed = false;
+let clientsRead = false;
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** What the board kept, taken only where it still makes sense: an older version may have written it. */
+function takeChoices(kept) {
+  if (!isObject(kept)) return;
+  if (Figures.PERIODS.includes(kept.period)) chosen.period = kept.period;
+  if (Object.hasOwn(Figures.BILLS, kept.bill)) chosen.bill = kept.bill;
+  for (const k of ['from', 'to']) if (Figures.startOf(kept[k]) !== null) chosen[k] = kept[k];
+  if (Figures.periodOf(chosen.period, Date.now(), chosen.from, chosen.to).fault) chosen.period = 'this-week';
+}
+/** The clients as the board has them. Two spellings of one that differ in capitals alone are one, as when they are typed. An early version kept the name alone. */
+function clientsIn(kept) {
+  const spelled = new Map();
+  const found = new Map();
+  for (const [floor, value] of Object.entries(isObject(kept) ? kept : {})) {
+    const { name, row, at } = isObject(value) ? value : { name: value };
+    if (typeof name !== 'string' || !name.trim()) continue;
+    const key = name.trim().toLowerCase();
+    if (!spelled.has(key)) spelled.set(key, name.trim());
+    const known = Number.isSafeInteger(row) && Figures.timeOf(at) !== null;
+    found.set(floor, { name: spelled.get(key), row: known ? row : null, at: known ? at : null });
+  }
+  return found;
+}
+/** Each floor's client as this window has it: a floor's id -> a name. */
+function clientNames() {
+  const names = new Map([...clients].map(([floor, c]) => [floor, c.name]));
+  for (const [floor, name] of typedHere) if (name) names.set(floor, name); else names.delete(floor);
+  return names;
+}
+
+/** The row a floor's client goes by: its newest one that has ended, or else its newest. */
+function markOf(floor, rows) {
+  const own = [...rows].filter((r) => r.floor === floor);
+  const ended = own.filter((r) => r.end !== null);
+  const newest = (ended.length ? ended : own).reduce((a, b) => (a && a.id > b.id ? a : b), null);
+  return newest ? { row: newest.id, at: newest.start } : { row: null, at: null };
+}
+/** The floor a client's row is on now, null when the row went with its floor, or undefined when nothing can be said. `rows` are fresh ones, by id. */
+async function floorNow({ row, at }, rows) {
+  if (row === null) return undefined;
+  const start = Figures.timeOf(at);
+  const found = rows.get(row) ?? (await readWork(start - 1, start + 1, () => true)).find((r) => r.id === row);
+  if (found) return found.floor;
+  return Date.now() - start < OLD_MS ? null : undefined;
+}
+/** Kept clients, each on the floor its row is on now. */
+async function follow(kept, rows) {
+  const all = [...kept];
+  const now = [];
+  // Two at a time: the page answers four, and the times are read beside these.
+  const queue = all.entries();
+  await Promise.all([1, 2].map(async () => { for (const [i, [, c]] of queue) now[i] = await floorNow(c, rows); }));
+  const next = new Map(all.filter(([floor], i) => now[i] === undefined || now[i] === floor));
+  all.forEach(([, c], i) => { if (now[i] && !next.has(now[i])) next.set(now[i], c); });
+  for (const [floor, c] of next) {
+    const mark = markOf(floor, rows.values());
+    if (mark.row !== null && (c.row === null || Figures.timeOf(mark.at) - Figures.timeOf(c.at) > RENEW_MS)) next.set(floor, { ...c, ...mark });
+  }
+  return next;
+}
+
+let turn = Promise.resolve();
+/**
+ * Read the clients, put each where its floor is now, and keep that when it is
+ * new. It gives { clients, floor }; `typed` is a client to keep with them,
+ * { floor, name, row, at }, and `floor` is then the one it came to. Everything
+ * is read before anything is written, and read again just before and after, so
+ * that another window's names aren't written over, nor this one's by it. A read
+ * that fails throws, and nothing is changed.
+ */
+function settleClients(rows, typed) {
+  const settle = async () => {
+    const read = async () => { const { value } = await ask('store', { op: 'get', key: 'clients' }); return isObject(value) ? value : {}; };
+    let next;
+    let floor;
+    for (let tries = 0; tries < 5; tries++) {
+      const before = await read();
+      next = await follow(clientsIn(before), rows);
+      if (typed) {
+        const { name, row, at } = typed;
+        floor = await floorNow(typed, rows);
+        if (floor === undefined) floor = typed.floor;
+        if (floor !== null) { if (name) next.set(floor, { name, row, at }); else next.delete(floor); }
+      }
+      const value = Object.fromEntries(next);
+      const was = JSON.stringify(before);
+      if (JSON.stringify(value) === was) return { clients: next, floor };
+      if (JSON.stringify(await read()) !== was) continue;
+      try {
+        await ask('store', { op: 'set', key: 'clients', value });
+      } catch (e) {
+        // Where the floors are now is known all the same, and is put right the next time.
+        if (!typed) return { clients: next, floor };
+        throw e;
+      }
+      if (!typed || floor === null || (clientsIn(await read()).get(floor)?.name ?? '') === typed.name) return { clients: next, floor };
+    }
+    if (!typed) return { clients: next, floor };
+    throw new Error('busy');
+  };
+  // One after another, within this window.
+  const done = turn.then(settle);
+  turn = done.catch(() => {});
+  return done;
+}
+
+const keepChoices = () => { if (can.includes('store')) ask('store', { op: 'set', key: 'choices', value: { ...chosen } }).catch(() => {}); };
+
+/** Keep a client that was typed. The rows here can be from before a new name, so where each floor is now is read. */
+async function keepClient(floor, name) {
+  typedHere.set(floor, name);
+  if (!can.includes('store')) return;
+  const placed = (map) => JSON.stringify([...map].filter(([id]) => id !== floor).map(([id, c]) => [id, c.name]).sort());
+  try {
+    const kept = await settleClients(new Map(), { floor, name, ...markOf(floor, shown.rows.values()) });
+    // Another floor's client is elsewhere now: the rows here are old, and are read again before that is shown.
+    if (kept.floor !== floor || (clientsRead && placed(kept.clients) !== placed(clients))) await load({ whole: true });
+    else { clients = kept.clients; clientsRead = true; clientsOwed = false; }
+    if (typedHere.get(floor) === name) typedHere.delete(floor);
+    draw();
+  } catch {
+    say("Couldn't keep that client. It's gone when this window closes.");
+  }
+}
+
+/* ---- Reading ---- */
+
+/** What is on the screen: { period, rows (id -> row), readAt, wholeAt }, or null before the first read. */
+let shown = null;
+let run = 0;
+let timer = null;
+/** Whether a read came due while the window was hidden. */
+let owed = false;
+
+function say(words) {
+  $('note').textContent = words;
+  $('note').hidden = !words;
+}
+
+/**
+ * Read the chosen period and draw it. What is on the screen stays until all of
+ * the new rows are here. When the same period is on the screen already, only
+ * what can have changed since is read: from the oldest turn that was still going.
+ * A turn that was going and isn't in the answer is gone from the period (its floor
+ * was deleted, or the board ended it at an earlier time), and then all is read.
+ * So it is when a floor here isn't the one it was (sameFloors).
+ */
+async function load({ whole = false } = {}) {
+  const mine = ++run;
+  const still = () => mine === run;
+  clearTimeout(timer);
+  const now = Date.now();
+  const period = Figures.periodOf(chosen.period, now, chosen.from, chosen.to);
+  if (period.fault) { say(period.fault); fileState(); return; }
+  const same = shown !== null && !whole && shown.period.from === period.from && shown.period.to === period.to;
+  let part = same && now - shown.wholeAt < WHOLE_MS;
+  const going = part ? [...shown.rows.values()].filter((r) => r.end === null) : [];
+  const from = part ? Math.min(period.to - 1, Math.max(period.from, Math.min(shown.readAt, ...going.map((r) => Figures.timeOf(r.start) ?? now)) - BEFORE_MS)) : period.from;
+  fileState();
+  const slow = setTimeout(() => { if (still() && !same) say('Reading the times…'); }, 400);
+  try {
+    let got = await readWork(from, period.to, still);
+    if (got === null) return;
+    const ids = new Set(got.map((r) => r.id));
+    const changed = part && (going.some((r) => !ids.has(r.id)) || !(await sameFloors(got)));
+    // Another period can have been picked, and shown, in the meantime.
+    if (!still()) return;
+    if (changed) {
+      part = false;
+      got = await readWork(period.from, period.to, still);
+      if (got === null) return;
+    }
+    const rows = part ? shown.rows : new Map();
+    for (const row of got) rows.set(row.id, row);
+    let settled = null;
+    if (can.includes('store') && (!part || clientsOwed)) {
+      // New rows never stand under clients from before them: once clients were read, no answer is a read that failed.
+      try { settled = (await settleClients(new Map(got.map((r) => [r.id, r])))).clients; } catch (e) { if (clientsRead) throw e; clientsOwed = true; }
+    }
+    const none = rows.size === 0 && (await readAny(now)) === false;
+    if (!still()) return;
+    if (settled) { clients = settled; clientsRead = true; clientsOwed = false; }
+    shown = { period, rows, readAt: now, wholeAt: part ? shown.wholeAt : now, none };
+    say(clientsOwed ? "Couldn't read your clients, so floors are shown without them. Trying again." : '');
+    draw();
+    // The times of a period that is over don't change, unless a turn in it is still going. A client typed in
+    // another window and a floor's new name still come, so it is read whole now and then. And while nothing
+    // is recorded at all, the first turn is waited for, whatever the period.
+    const live = period.to > now || none || [...rows.values()].some((r) => r.end === null);
+    timer = setTimeout(again, clientsOwed ? RETRY_MS : live ? AGAIN_MS : WHOLE_MS);
+  } catch {
+    if (!still()) return;
+    say("Couldn't read the times. Trying again.");
+    timer = setTimeout(again, RETRY_MS);
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
+/**
+ * Whether the floors with new rows are the ones that stand here under those ids.
+ * A floor can be renamed or deleted and another take its id, so one row that is
+ * here is looked up again for each, which takes no read when it came along.
+ */
+async function sameFloors(got) {
+  const held = shown.rows;
+  if (got.some((r) => held.has(r.id) && held.get(r.id).floor !== r.floor)) return false;
+  const fresh = new Map(got.map((r) => [r.id, r]));
+  for (const floor of new Set(got.filter((r) => !held.has(r.id)).map((r) => r.floor))) {
+    const mark = markOf(floor, held.values());
+    if (mark.row === null || (await floorNow(mark, fresh)) !== floor) return false;
+  }
+  return true;
+}
+
+/** Whether the record holds anything at all, in the last year. */
+async function readAny(now) {
+  const page = await ask('read', { what: 'work', from: new Date(now - 365 * 24 * 60 * 60000).toISOString(), to: new Date(now + BEFORE_MS).toISOString() });
+  return page.rows.length > 0;
+}
+
+/** Read again, unless nobody is looking: then it is read when they are. */
+function again() {
+  owed = document.hidden;
+  if (!owed) load();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && owed) { owed = false; load({ whole: true }); } });
+
+/* ---- Drawing ---- */
+
+/** The file that a press of Save CSV gives, made before the press: it works only just after one. */
+let file = null;
+/** Each line's elements by its key, so that a number is changed where it stands. */
+const drawn = new Map();
+/** The floor whose client is being typed. Nothing is redrawn under it. */
+let typing = null;
+let late = false;
+
+function fileState() {
+  const period = Figures.periodOf(chosen.period, Date.now(), chosen.from, chosen.to);
+  const current = shown !== null && !period.fault && period.first === shown.period.first && period.last === shown.period.last;
+  const large = file !== null && file.large;
+  $('save').disabled = !current || file === null || large;
+  $('save').title = file === null && current ? 'Nothing to save in this period' : large ? 'Too long for one file. Pick fewer days.' : '';
+}
+
+function element(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+
+function makeLine(kind, floor) {
+  const row = element('tr');
+  const head = element('th');
+  head.scope = 'row';
+  const who = element('div', 'who');
+  const name = element('span', 'name');
+  who.append(name);
+  const line = { row, who, name };
+  if (kind === 'floor') {
+    line.button = element('button', 'link');
+    line.button.type = 'button';
+    line.button.addEventListener('click', () => typeClient(floor));
+    who.append(line.button);
+  }
+  if (kind === 'agent') {
+    line.mark = element('span', 'mark quiet');
+    who.append(line.mark);
+  }
+  head.append(who);
+  row.append(head);
+  for (const k of ['working', 'waiting', 'billable', 'tokens']) {
+    line[k] = element('td', k === 'tokens' || k === 'billable' ? k : `time ${k}`);
+    row.append(line[k]);
+  }
+  return line;
+}
+
+function draw() {
+  if (typing !== null) { late = true; return; }
+  late = false;
+  const now = Date.now();
+  const lines = Figures.linesOf(shown.rows.values(), shown.period, now);
+  const clientOf = clientNames();
+  const report = Figures.reportOf(lines, clientOf, chosen.bill);
+  const some = lines.length > 0;
+
+  $('bar').hidden = !some && shown.none;
+  $('dates').hidden = $('bar').hidden;
+  put($('dates'), Figures.daysOf(shown.period, now));
+  $('figures').hidden = !some;
+  $('empty').hidden = some;
+  put($('empty-first'), shown.none ? 'Nothing recorded yet' : 'Nothing in this period');
+  put($('empty-then'), shown.none ? "An agent's time shows here once it works." : '');
+
+  const text = some ? Figures.csvOf(lines, clientOf, chosen.bill) : '';
+  file = some ? { name: `time-log-${shown.period.first}-to-${shown.period.last}.csv`, text, large: new TextEncoder().encode(text).length > FILE_MOST } : null;
+  fileState();
+
+  put($('billable'), `${Figures.duration(report.sum.billable)} billable`);
+  put($('rest'), [
+    `${Figures.duration(report.sum.working)} working`,
+    `${Figures.duration(report.sum.waiting)} waiting`,
+    ...(report.sum.tenths === null ? [] : [report.sum.tenths ? `about ${Figures.millions(report.sum.tenths)} tokens` : 'under 0.1M tokens']),
+  ].join(' · '));
+
+  // While the pointer is on the table no line changes its place under it.
+  const before = $('table').matches(':hover') ? [...drawn.keys()] : [];
+  const place = new Map(before.map((key, i) => [key, i]));
+  const keys = [];
+  if (place.size) {
+    for (const floor of report.clients.flatMap((c) => c.floors)) {
+      const at = (a) => place.get(JSON.stringify(['agent', floor.id, a.id])) ?? Infinity;
+      floor.agents = floor.agents.map((a, i) => [a, i]).sort(([a, i], [b, j]) => (at(a) === at(b) ? i - j : at(a) - at(b))).map(([a]) => a);
+    }
+  }
+  for (const { kind, id, level, name, sum, client, mark } of Figures.tableOf(report)) {
+    const key = JSON.stringify([kind, ...id]);
+    if (!drawn.has(key)) drawn.set(key, makeLine(kind, id[0]));
+    keys.push(key);
+    const line = drawn.get(key);
+    line.row.className = `${kind} in-${level}${id[0] === 'all' && kind === 'sum' ? ' all' : ''}`;
+    put(line.name, name);
+    line.name.title = name;
+    for (const k of ['working', 'waiting', 'billable']) put(line[k], sum ? Figures.duration(sum[k]) : '');
+    put(line.tokens, !sum ? '' : sum.tenths === null ? '–' : Figures.millions(sum.tenths));
+    line.tokens.title = sum && sum.tenths === null ? 'Not reported' : '';
+    if (kind === 'agent') put(line.mark, mark);
+    if (kind === 'floor') {
+      put(line.button, client === null ? 'Add client' : 'Change client');
+      line.button.setAttribute('aria-label', `${line.button.textContent} for ${name}`);
+    }
+  }
+  const rows = keys.map((key) => drawn.get(key).row);
+  if (rows.length !== $('lines').children.length || rows.some((row, i) => $('lines').children[i] !== row)) {
+    const focused = document.activeElement;
+    $('lines').replaceChildren(...rows);
+    if (focused && focused !== document.activeElement && $('lines').contains(focused)) focused.focus();
+  }
+  // In the order they stand, and without the lines that have gone.
+  const standing = keys.map((key) => [key, drawn.get(key)]);
+  drawn.clear();
+  for (const [key, line] of standing) drawn.set(key, line);
+
+  $('clients').replaceChildren(...[...new Set(clientOf.values())].sort((a, b) => a.localeCompare(b)).map((name) => { const o = element('option'); o.value = name; return o; }));
+}
+
+/** Put a field where a floor's button is, for its client's name. */
+function typeClient(floor) {
+  const line = drawn.get(JSON.stringify(['floor', floor]));
+  const input = element('input', 'input');
+  input.placeholder = "Client's name";
+  input.setAttribute('aria-label', `Client's name for ${line.name.textContent}`);
+  input.setAttribute('list', 'clients');
+  input.maxLength = CLIENT_MOST;
+  input.autocomplete = 'off';
+  input.value = clientNames().get(floor) ?? '';
+  typing = floor;
+  line.button.replaceWith(input);
+  input.focus();
+  input.select();
+  const done = (keep, focus) => {
+    if (typing !== floor) return;
+    typing = null;
+    const typed = input.value.trim().replace(/\s+/g, ' ');
+    // "northwind" is the Northwind that is there already.
+    const names = clientNames();
+    const others = [...names].filter(([id]) => id !== floor).map(([, name]) => name);
+    const name = others.find((n) => n.toLowerCase() === typed.toLowerCase()) ?? typed;
+    input.replaceWith(line.button);
+    if (keep && name !== (names.get(floor) ?? '')) {
+      keepClient(floor, name);
+      draw();
+    } else if (late) draw();
+    if (focus) line.button.focus();
+    if (keep) line.row.scrollIntoView({ block: 'nearest' });
+  };
+  input.addEventListener('keydown', (event) => {
+    // A moment later, so that a name picked from the list with Enter is in the field.
+    if (event.key === 'Enter' && !event.isComposing) setTimeout(() => done(true, true));
+    if (event.key === 'Escape') done(false, true);
+  });
+  input.addEventListener('blur', () => done(true, false));
+}
+
+/* ---- The bar ---- */
+
+function showChoices() {
+  $('period').value = chosen.period;
+  $('bill').value = chosen.bill;
+  for (const k of ['from', 'to']) {
+    $(k).hidden = chosen.period !== 'dates';
+    $(k).value = chosen[k];
+  }
+}
+$('period').addEventListener('change', () => {
+  chosen.period = $('period').value;
+  // Dates… starts from the days that are showing.
+  if (chosen.period === 'dates' && shown) { chosen.from = shown.period.first; chosen.to = shown.period.last; }
+  showChoices();
+  keepChoices();
+  load();
+});
+for (const k of ['from', 'to']) {
+  $(k).addEventListener('change', () => {
+    chosen[k] = $(k).value;
+    if (!Figures.periodOf('dates', Date.now(), chosen.from, chosen.to).fault) keepChoices();
+    load();
+  });
+}
+$('bill').addEventListener('change', () => {
+  chosen.bill = $('bill').value;
+  keepChoices();
+  if (shown) draw();
+});
+$('save').addEventListener('click', () => { if (file) post('save', { name: file.name, mime: 'text/csv', text: file.text }); });
+
+/* ---- Starting ---- */
+
+/** The board's look: its colours by name (surface_2 is --surface-2) and its two font stacks. */
+function look(theme, colors, fonts) {
+  const root = document.documentElement.style;
+  if (theme) root.colorScheme = theme;
+  for (const [name, value] of Object.entries(colors || {})) root.setProperty('--' + name.replace(/_/g, '-'), value);
+  if (fonts && fonts.ui) root.setProperty('--ui', fonts.ui);
+  if (fonts && fonts.mono) root.setProperty('--mono', fonts.mono);
+}
+
+async function start(init) {
+  look(init.theme, init.colors, init.fonts);
+  can = Array.isArray(init.can) ? init.can : [];
+  if (can.includes('store')) {
+    // Not worth stopping for: without them the window opens as it does the first time.
+    takeChoices(await ask('store', { op: 'get', key: 'choices' }).then((r) => r.value, () => null));
+  }
+  showChoices();
+  load();
+}
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window.parent) return;
+  const m = event.data;
+  if (!m || m.orch !== 1) return;
+  if (m.type === 'init') start(m);
+  else if (m.type === 'theme') look(m.theme, m.colors);
+  else if (m.type === 'result') {
+    const done = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (done) done(m);
+  }
+});
+
+post('ready', { api: 1 });
+</script>
+</body>
+</html>

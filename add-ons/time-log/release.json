@@ -1,0 +1,18 @@
+{
+  "release": 1,
+  "id": "time-log",
+  "version": "1.2.0",
+  "compatibility": {
+    "orchestratinator": ">=0.20.5"
+  },
+  "archive": "time-log-1.2.0.tgz",
+  "size": 18600,
+  "sha256": "ca69dc4e0407d01c8afdf089de251330da406b0a242a05ee66c8fb110907fb55",
+  "files": {
+    "addon.json": "2d64a68f476c22810ad99a4e21b05b6207acc57138d5547c9be2ef2e8a7d1ca4",
+    "view.html": "39887910ca8320d224f47be0b9a59ca1cb9e4a747490190cb3ac244b401a60ae",
+    "icon.svg": "232af1042fa25aac2f2171cb19cb92830e10f0d25e148935bebd6142eb88e7b8",
+    "LICENSE": "7a3edff5e7188b8420f576d8407068e7e63dc561a8e32f444bd824250263749f",
+    "README.md": "b757eb1ea988ebe6a018769a54c0bb6b85d4ba03d30e7e6ff47bddfa597f767b"
+  }
+}
