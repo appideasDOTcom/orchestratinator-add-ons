@@ -22,7 +22,7 @@ The public list of add-ons for [Orchestratinator](https://appideas.com/orchestra
 - **Never edit `index.json`, `release.json`, an archive or a file under `add-ons/` by hand.** `tools/pack.mjs` writes them all, and the check compares every byte. After a change to `featured.json`, run `tools/build-index.mjs`.
 - **A listed version never changes.** A change is a new version, and versions only go up. There is no recall: removing an add-on from the list leaves it on every board that has it.
 - **Don't fix an author's add-on for them.** Say which file and line, and what has to change.
-- **The format is only added to.** People build on the manifest and the view's messages, so no field, message or limit is renamed, removed or tightened. An add-on that needs something new says so in `compatibility`.
+- **A change to the format never breaks an add-on somebody already has.** An add-on that needs something new says so in `compatibility`.
 - **Three tools are byte copies of the app's own files:** `addon-manifest.mjs`, `addon-guard.mjs` and `tar.mjs`. A change to one alone makes the list and the app disagree. See the `change-the-tools` skill.
 - **One subject a pull request.** An add-on's pull request changes its folder and `index.json`, and nothing else. A change to the tools never arrives with an add-on.
 - **Everything here is public,** this file and `.claude/` included. No key, private path, private address or account name.

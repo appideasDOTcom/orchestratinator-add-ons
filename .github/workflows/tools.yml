@@ -1,0 +1,44 @@
+name: tools
+
+# The tools themselves, where `check` can't see it: on Windows, and beside
+# the app's own copies. Neither is asked for before a merge, and this is not
+# part of check.yml, so judge.yml doesn't wait for it.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The tools' own check
+        run: node tools/test.mjs
+
+  same-as-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The app, as it is on its main branch
+        run: git clone -q --depth 1 --branch main "$GITHUB_SERVER_URL/appideasDOTcom/appideas-mcp-orchestratinator" "$RUNNER_TEMP/app"
+      # Red for the list's owner. Whoever sends an add-on can't fix it, so
+      # their pull request only gets a warning.
+      - name: The copied tools and the icon rules are the app's
+        env:
+          OURS: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if node tools/same-as-app.mjs "$RUNNER_TEMP/app"; then exit 0; fi
+          if [ "$OURS" = true ]; then exit 1; fi
+          echo "::warning::This list's tools are not the same as the app's today. That is for the list's owner to fix, and nothing in this pull request has to change for it."

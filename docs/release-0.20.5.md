@@ -1,6 +1,6 @@
 # What changed for Orchestratinator 0.20.5, 2026-12-28
 
-True of pull request 10. What was checked is added when the release is out.
+True of commit `e729412`, merged to `main` as `cc601b1` by pull request 10.
 
 ## What is refused now
 
@@ -20,3 +20,22 @@ An add-on that passed the check before can be refused for one of these. All six 
 - **`check.mjs --base` says what kind of change it is:** a new add-on, an update and who sent the last version, or a change that no check has judged.
 - **REFERENCE.md** says more about the work record, storage, saving a file and events.
 - **The tools' suite** opens the template's window in a browser.
+
+## What was checked
+
+| Check | Result | Whose reading |
+|---|---|---|
+| `node tools/test.mjs`, Node 24.22.2, macOS | 367 of 367 | QA's and the maintainer's |
+| `addon-manifest.mjs`, `addon-guard.mjs` and `tar.mjs` against the app's files | the same bytes | QA's |
+| The six listed add-ons | pass, unchanged | QA's |
+| 83 file names, and 58 characters in every text, by the list's rules and the app's | the list takes nothing that the app refuses | QA's, at `fbef09e` |
+| 25 deliberate breakages of the tools | 20 noticed. One of the other five got a row after it | QA's, at `fbef09e` |
+| REFERENCE.md's limits, refusals, messages and fields against the app's code | the same | QA's, at `fbef09e` |
+| `check` and `judge` on pull request 10 | both green | GitHub's |
+| Every file on `main` as GitHub serves it, after the merge | 71 of 71 the same | the maintainer's |
+
+## Not checked
+
+- The suite on Windows, and on Node 26.
+- Adding the six listed add-ons to a real board with this release.
+- The new sentences in REFERENCE.md were read against the app's code, not tried in the app.

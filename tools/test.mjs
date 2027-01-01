@@ -51,6 +51,22 @@ const TAR = process.platform === 'win32' ? join(process.env.SystemRoot, 'System3
 const GIVEN = `Object.keys(process.env).filter((k) => !k.startsWith('__CF') && !(process.platform === 'win32' && (/^(SYSTEMROOT|USERPROFILE)$/i.test(k)
   || (process.env[k] === '' && /^(HOMEDRIVE|HOMEPATH|LOGONSERVER|PATH|SYSTEMDRIVE|TEMP|USERDOMAIN|USERNAME|WINDIR)$/i.test(k))))).sort().join(',')`;
 
+/** Whether this computer lets a program make a link. Windows allows an administrator, or one in Developer Mode. */
+const LINKS = (() => {
+  try { symlinkSync('nothing', join(scratch, 'a-link')); rmSync(join(scratch, 'a-link')); return true; } catch (e) {
+    if (e.code === 'EPERM') return false;
+    throw e;
+  }
+})();
+
+/** Say that a row was not run for want of a link, or false when it can be. */
+function noLinks(name) {
+  if (LINKS) return false;
+  notRun += 1;
+  console.log(`NOT RUN: ${name}. Windows lets only an administrator make a link, or anybody in Developer Mode.`);
+  return true;
+}
+
 let n = 0;
 /** A new place to work: a copy of the template to change, and an empty list. */
 function fresh() {
@@ -213,6 +229,7 @@ try {
   await manifestRows();
   await signInRows();
   await fileRows();
+  sameRows();
   await windowRow();
 
   // The sizes: a connector and a view of 4 MB each, packed with the rest and read back.
@@ -278,6 +295,7 @@ try {
   caught('a hidden folder beside them', (w) => { mkdirSync(join(w.root, 'add-ons', '.x')); writeFileSync(join(w.root, 'add-ons', '.x', 'a.js'), 'x\n'); }, "add-ons/.x is not an add-on's folder.");
   // Links. Everything here reads through one, and an app is given its text.
   for (const [name, path] of [['index.json', 'index.json'], ['featured.json', 'featured.json'], ...['README.md', 'connector.js', 'addon.json', 'release.json', 'notes-1.0.0.tgz'].map((f) => [`a listed ${f}`, `add-ons/notes/${f}`]), ['the whole add-ons folder', 'add-ons']]) {
+    if (noLinks(`${name} as a link to the same bytes is refused`)) continue;
     const w = fresh();
     writeFileSync(join(w.root, 'featured.json'), '{ "featured": [] }\n');
     run('pack.mjs', w.in, '--root', w.root);
@@ -445,13 +463,16 @@ try {
     run('pack.mjs', moved, '--root', w.root);
     commit('the template moved into the list');
     const taken = run('check.mjs', '--root', w.root, '--base', 'with-template');
-    git('checkout', '-q', 'with-template');
-    git('checkout', '-q', '-b', 'sixth');
-    rmSync(join(w.root, 'template', 'README.md'));
-    symlinkSync('../index.json', join(w.root, 'template', 'README.md'));
-    commit('a page as a link');
-    const page = run('check.mjs', '--root', w.root, '--base', 'with-template');
-    row('a link anywhere else is refused in a pull request that brings it', page.code === 1 && page.err.trim() === 'template/README.md is a link. Every file in the list is the file itself.', `${page.code} ${page.err}${page.out}`);
+    const linked = 'a link anywhere else is refused in a pull request that brings it';
+    if (!noLinks(linked)) {
+      git('checkout', '-q', 'with-template');
+      git('checkout', '-q', '-b', 'sixth');
+      rmSync(join(w.root, 'template', 'README.md'));
+      symlinkSync('../index.json', join(w.root, 'template', 'README.md'));
+      commit('a page as a link');
+      const page = run('check.mjs', '--root', w.root, '--base', 'with-template');
+      row(linked, page.code === 1 && page.err.trim() === 'template/README.md is a link. Every file in the list is the file itself.', `${page.code} ${page.err}${page.out}`);
+    }
     row('one that moved the template and did not copy it is refused', taken.code === 1 && taken.err.includes('This changes an add-on and also template/LICENSE, '), `${taken.code} ${taken.err}${taken.out}`);
     row('two add-ons in one pull request are refused', two.code === 1 && two.err.includes('This changes 2 add-ons (notes, second). One a pull request.'), `${two.code} ${two.err}${two.out}`);
   }
@@ -471,10 +492,12 @@ try {
     writeFileSync(join(made, 'in', 'sub', 'deep', 'a.js'), '1\n');
     writeFileSync(join(made, 'in', 'two', 'a.js'), '1\n');
     writeFileSync(join(made, 'in', 'b.js'), '1\n');
-    symlinkSync('/etc/hosts', join(made, 'in', 'link.js'));
     const tar = (out, ...names) => { execFileSync(TAR, ['--format', 'ustar', '-czf', out, '-C', join(made, 'in'), ...names], { windowsHide: true, env: { ...process.env, COPYFILE_DISABLE: '1' } }); return readFileSync(out); };
     unpack('an archive with a folder in it', tar(join(made, 'd.tgz'), 'sub'), 'is not a plain file');
-    unpack('an archive with a link in it', tar(join(made, 'l.tgz'), 'link.js'), 'is not a plain file');
+    if (!noLinks('an archive with a link in it')) {
+      symlinkSync('/etc/hosts', join(made, 'in', 'link.js'));
+      unpack('an archive with a link in it', tar(join(made, 'l.tgz'), 'link.js'), 'is not a plain file');
+    }
     unpack('an archive with a file two folders down', tar(join(made, 'p.tgz'), 'sub/deep/a.js'), 'is not a name a file in an add-on can have');
     unpack('an archive with a file at the top', tar(join(made, 't.tgz'), 'b.js'), 'is not inside a folder named for the add-on');
     unpack('an archive with two folders', tar(join(made, 'w.tgz'), 'sub/a.js', 'two/a.js'), 'The archive holds two folders, sub and two.');
@@ -785,6 +808,36 @@ function signIn(dir) {
   });
   rmSync(join(dir, 'connector.js'));
   rmSync(join(dir, 'view.html'));
+}
+
+/** The copies and the icon rules held to the app's, with the app played by this list's own files. */
+function sameRows() {
+  const app = join(scratch, 'app');
+  const put = (path, from, change = (t) => t) => { mkdirSync(dirname(join(app, path)), { recursive: true }); writeFileSync(join(app, path), change(readFileSync(join(tools, from), 'utf8'))); };
+  const places = [['src/addon-manifest.js', 'addon-manifest.mjs'], ['host/addon-guard.js', 'addon-guard.mjs'], ['host/addon-tar.js', 'tar.mjs']];
+  const icons = (change) => put('src/addon-list.js', 'addon.mjs', (t) => change(t.replace('function iconFaults(', 'function iconInOrder(').replace(/^.*xmlns\\s\*=.*\n/m, '')));
+  const whole = () => { for (const [path, from] of places) put(path, from); icons((t) => t); };
+  const said = (name, words) => { const r = run('same-as-app.mjs', app); row(name, r.code === (words ? 1 : 0) && r.err.trim() === (words ?? ''), `${r.code} ${r.err}${r.out}`); };
+
+  whole();
+  said('tools and icon rules that are the app\'s pass');
+  for (const [path, from] of places) {
+    whole();
+    put(path, from, (t) => `${t} `);
+    said(`${from} with one byte other than the app's is refused`, `tools/${from} is not the app's ${path}. A change starts in the app and is copied here.`);
+  }
+  whole();
+  rmSync(join(app, 'host', 'addon-tar.js'));
+  said('a file the app no longer has is said', 'The app has no host/addon-tar.js. If it was moved, change its place in tools/same-as-app.mjs.');
+  whole();
+  icons((t) => t.replace("[/<script[", "[/<video[\\s>/]/i, 'a video'], [/<script["));
+  said('an icon rule that only the app has is refused', "The app has an icon rule that tools/addon.mjs doesn't: /<video[\\s>/]/i");
+  icons((t) => t.replace("[/<script[\\s>/]/i, 'a script'], ", ''));
+  said('an icon rule that the app doesn\'t have is refused', "tools/addon.mjs has an icon rule that the app doesn't: /<script[\\s>/]/i");
+  icons((t) => t.replace('function iconInOrder(', 'function iconOk('));
+  said('icon rules that can\'t be found are not taken for the same', "The icon rules can't be read: iconFaults in tools/addon.mjs, or iconInOrder in the app's src/addon-list.js.");
+  const none = run('same-as-app.mjs');
+  row('same-as-app says how it is used when no folder is named', none.code === 2 && none.err.startsWith('Usage: node tools/same-as-app.mjs'), `${none.code} ${none.err}`);
 }
 
 async function signInRows() {

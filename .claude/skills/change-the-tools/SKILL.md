@@ -33,11 +33,19 @@ so.
 | `repo.mjs` | An add-on's folder here, `release.json` and `index.json` |
 | `check.mjs` | The whole list, and with `--base` what a pull request may change |
 | `validate.mjs`, `pack.mjs`, `call.mjs`, `stand-in.cjs` | What an author runs |
+| `same-as-app.mjs` | Whether the first three, and the icon rules, are still the app's |
 | `test.mjs` | The suite |
 
 **The first three are held byte for byte to the app's copies.** A change starts in the
-app and is copied here, so ask the app's maintainers for it. Compare them with `cmp`
-before and after.
+app and is copied here, so ask the app's maintainers for it. Before and after:
+
+```sh
+node tools/same-as-app.mjs <a clone of github.com/appideasDOTcom/appideas-mcp-orchestratinator>
+```
+
+It also compares the icon rules, which are written once in each. On GitHub it runs in
+`tools.yml` against the app's `main`, so merge the app's side of a change first. It runs
+when something is pushed here: a change made only in the app shows at the next push.
 
 A rule goes in one place, where every tool reads it: `addon.mjs` for this list's,
 `addon-manifest.mjs` for the format's. The same change says it in REFERENCE.md.
@@ -118,9 +126,10 @@ A stand-in shows only what its author expected of the app.
 - **A browser row waits for an answer, never for a time.** With Chrome's
   `--virtual-time-budget` it failed in 6 runs of 8. Its page now reports to a small
   server in the test. After a change to it, run it alone 8 times or more.
-- **Windows is not in the checks.** Both workflows run on Linux. After a change to
-  paths, processes or `tar`, run the suite on Windows by hand, as an administrator
-  or in Developer Mode: it makes symbolic links.
+- **`check` and `judge` run on Linux.** The suite on Windows is a job of its own in
+  `tools.yml`, and no merge waits for it: look at it after a change to paths,
+  processes or `tar`. Run by hand, it makes links only as an administrator or in
+  Developer Mode, and says NOT RUN of those rows otherwise.
 - **Git Bash's `tar` isn't PowerShell's.** The first is GNU tar and reads `C:\...` as
   another computer's name. Run what uses `tar` from both.
 - **Windows fills in `USERPROFILE`, `TEMP` and `PATH`** when a program is started
