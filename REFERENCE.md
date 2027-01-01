@@ -286,7 +286,7 @@ A view is one HTML file, shown in a window of its own with a bar across the top 
 
 A view is shown in a sandbox:
 
-- The browser is told to give it no network. It reaches your service through your connector's tools. No page can close every way out, so the check refuses a view with one of these words anywhere in it, in a comment too: `RTCPeerConnection` (WebRTC), `prerender`, `preconnect`, `dns-prefetch`, `speculationrules`.
+- The browser is told to give it no network. It reaches your service through your connector's tools. No page can close every way out, so the check refuses a view with one of these words anywhere in it, in a comment too: `RTCPeerConnection` (WebRTC), `prerender`, `preconnect`, `dns-prefetch`, `speculationrules`. React DOM 19 has two of them in its own code, so a view built with it is refused. React DOM 18 and Preact have none.
 - It loads nothing by address: no script, style sheet, font or frame. Images are `data:` only.
 - It has no cookies and none of the browser's storage. The board can keep [a little data](#storage) for it.
 - It can't open a window or start a download. It asks the page to open a link or [save a file](#saving-a-file).

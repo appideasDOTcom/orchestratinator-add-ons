@@ -10,7 +10,9 @@ name: judge
 # `judge` has them and no permission at all; `report` has a permission and
 # only judge's result. No secret, no artifact and no cache is used.
 #
-# Its verdict is a commit status named "judge", which a fork cannot post.
+# Its verdict is a commit status named "judge". A fork cannot post one, but a
+# pull request can name a job of its own "judge": the owner's approval, which
+# CODEOWNERS asks for when a workflow changes, is what stops that.
 # When check.yml did not run at all there is no status, and the merge waits.
 on:
   workflow_run:
@@ -26,7 +28,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: main, and the pull request's files as data
