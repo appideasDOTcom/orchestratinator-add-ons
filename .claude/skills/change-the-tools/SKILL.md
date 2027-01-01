@@ -129,7 +129,11 @@ A stand-in shows only what its author expected of the app.
 - **`check` and `judge` run on Linux.** The suite on Windows is a job of its own in
   `tools.yml`, and no merge waits for it: look at it after a change to paths,
   processes or `tar`. Run by hand, it makes links only as an administrator or in
-  Developer Mode, and says NOT RUN of those rows otherwise.
+  Developer Mode, and says NOT RUN of those rows otherwise. A new row that makes a
+  link asks `noLinks()` first, or the suite stops there on a plain Windows account.
+- **A workflow's `run:` step can be tried before the push.** Run its text with `bash -e`
+  and the variables it reads, once for each way it can end. What only GitHub can show,
+  say so.
 - **Git Bash's `tar` isn't PowerShell's.** The first is GNU tar and reads `C:\...` as
   another computer's name. Run what uses `tar` from both.
 - **Windows fills in `USERPROFILE`, `TEMP` and `PATH`** when a program is started
